@@ -147,6 +147,7 @@ fun SettingsScreen(
     emulateLegacyVersion: Boolean = false,
     onEmulateLegacyVersionChange: ((Boolean) -> Unit)? = null,
     onDowngradeToLegacyClick: (() -> Unit)? = null,
+    onPreviewAppUpdateDialog: (() -> Unit)? = null,
     initialHubHost: String = "10.0.2.2",
     initialHubPort: String = "57734",
     initialHubUseTls: Boolean = false,
@@ -983,6 +984,21 @@ fun SettingsScreen(
                                         text = if (isUpdatingBackend) "Switching runtime..." else "Downgrade to 2.32.1 (Google Archive)",
                                         fontFamily = googleSans,
                                         color = AgForeground,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+                            if (onPreviewAppUpdateDialog != null) {
+                                OutlinedButton(
+                                    onClick = { onPreviewAppUpdateDialog.invoke() },
+                                    border = BorderStroke(1.dp, AgAccentBlue.copy(alpha = 0.55f)),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = "Preview App Update Popup (Older Build Demo)",
+                                        fontFamily = googleSans,
+                                        color = AgAccentBlue,
                                         fontSize = 12.sp
                                     )
                                 }
