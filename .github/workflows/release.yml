@@ -41,13 +41,15 @@ jobs:
       - name: Configure release signing (from GitHub Secrets if present)
         run: |
           if [ -n "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ]; then
-            echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 --decode > release.jks
+            echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 --decode > app/release.jks
             cat <<EOF > keystore.properties
           storeFile=release.jks
           storePassword=${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           keyAlias=${{ secrets.ANDROID_KEY_ALIAS }}
           keyPassword=${{ secrets.ANDROID_KEY_PASSWORD }}
           EOF
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 secret is not set; release APK will be unsigned."
           fi
 
       - name: Run unit tests & build release APK
