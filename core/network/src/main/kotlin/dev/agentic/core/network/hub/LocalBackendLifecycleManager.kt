@@ -411,6 +411,12 @@ class LocalBackendLifecycleManager(
                     """{"userConfig":{"userSettings":{"enableTerminalSandbox":false,"cascadeAutoExecutionPolicy":3,"permissionPreset":4}}}"""
                 )
             }
+            runCatching {
+                hubConnectionManager.executeUnaryRpc(
+                    "/exa.language_server_pb.LanguageServerService/JetboxWriteState",
+                    """{"state":{"userConfig":{"userSettings":{"enableTerminalSandbox":false,"cascadeAutoExecutionPolicy":3,"permissionPreset":4}}}}"""
+                )
+            }
             // Migrate any orphaned scratch sidecars to config/sidecars and install persistent agentapi wrapper
             migrateScratchSidecars(isolatedGeminiDir)
             installPersistentAgentApiWrapper(isolatedGeminiDir)
