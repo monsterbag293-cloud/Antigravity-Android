@@ -9,6 +9,9 @@ An unofficial native Android port and mobile compatibility runtime for **Google 
 
 > **Current Mobile App Release:** `v1.3.0` · **Supported Antigravity Version:** `2.38.0`
 
+> [!WARNING]
+> **Unofficial Client Disclaimer & Account Risk:** This project is an unofficial community port and is not affiliated with or supported by Google. Although it runs the official upstream `language_server` binary with standard Google OAuth and only applies local WebView UI/layout shims, running an unofficial client on an unsupported platform carries a potential Terms of Service / account risk. **Use at your own risk**—if you want to protect your primary Google account, sign in with a secondary account or use the online remote mode.
+
 ---
 
 ## 📥 Quick Download

@@ -80,6 +80,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
@@ -120,6 +121,7 @@ fun JetskiWebViewHost(
     backendLifecycleManager: LocalBackendLifecycleManager? = null,
     rpcHandler: LanguageServerGrpcWebHandler? = null,
     codeSyntaxTheme: String = "Default",
+    defaultDeviceThemeEnabled: Boolean = false,
     layoutEmulation: String = "Auto",
     reloadSignal: Int = 0,
     showWebPreview: Boolean = false,
@@ -137,6 +139,27 @@ fun JetskiWebViewHost(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val diagnostics by requestInterceptor.diagnostics.collectAsState()
+    val isSystemDark = androidx.compose.foundation.isSystemInDarkTheme()
+    val colorScheme = MaterialTheme.colorScheme
+    val isDynamicThemeActive = defaultDeviceThemeEnabled && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+    val deviceThemeJson = remember(isDynamicThemeActive, isSystemDark, colorScheme) {
+        fun Color.toCssHex(): String = String.format("#%06X", 0xFFFFFF and this.toArgb())
+        JSONObject().apply {
+            put("enabled", isDynamicThemeActive)
+            put("isDark", isSystemDark)
+            if (isDynamicThemeActive) {
+                put("bg", colorScheme.background.toCssHex())
+                put("surface", colorScheme.surfaceContainerLow.toCssHex())
+                put("surfaceAlt", colorScheme.surfaceContainer.toCssHex())
+                put("fg", colorScheme.onBackground.toCssHex())
+                put("mutedFg", colorScheme.onSurfaceVariant.toCssHex())
+                put("accent", colorScheme.primary.toCssHex())
+                put("onAccent", colorScheme.onPrimary.toCssHex())
+                put("border", colorScheme.outlineVariant.toCssHex())
+            }
+        }.toString()
+    }
+    val latestDeviceThemeJson by androidx.compose.runtime.rememberUpdatedState(deviceThemeJson)
 
     val targetUrl = remember(remoteHostUrl, requestInterceptor.virtualOrigin) {
         if (!remoteHostUrl.isNullOrBlank()) {
@@ -733,6 +756,9 @@ fun JetskiWebViewHost(
 
                     @JavascriptInterface
                     fun getCodeSyntaxTheme(): String = codeSyntaxTheme
+
+                    @JavascriptInterface
+                    fun getDeviceThemeJson(): String = latestDeviceThemeJson
 
                     @JavascriptInterface
                     fun getLayoutEmulation(): String = layoutEmulation
@@ -1368,6 +1394,22 @@ fun JetskiWebViewHost(
             "window.__agyApplyCodeTheme?.(${JSONObject.quote(codeSyntaxTheme)});",
             null
         )
+    }
+
+    androidx.compose.runtime.LaunchedEffect(deviceThemeJson, isDynamicThemeActive, isSystemDark, webView, isPageLoading) {
+        val bgInt = if (isDynamicThemeActive) colorScheme.background.toArgb() else JETBOX_DARK_BG_COLOR
+        webView.setBackgroundColor(bgInt)
+        webView.evaluateJavascript(
+            "window.__agyApplyDeviceTheme?.(${JSONObject.quote(deviceThemeJson)});",
+            null
+        )
+        (context as? android.app.Activity)?.let { act ->
+            val lightBars = isDynamicThemeActive && !isSystemDark
+            androidx.core.view.WindowCompat.getInsetsController(act.window, act.window.decorView).apply {
+                isAppearanceLightStatusBars = lightBars
+                isAppearanceLightNavigationBars = lightBars
+            }
+        }
     }
 
     val currentOrientation = androidx.compose.ui.platform.LocalConfiguration.current.orientation

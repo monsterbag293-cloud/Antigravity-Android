@@ -340,6 +340,14 @@ fun AppNavigationScaffold(
         hostState.activeMode == FrontendUiMode.REMOTE_HOST
     ) {
         var codeSyntaxTheme by androidx.compose.runtime.remember { mutableStateOf(hostPrefs.getString("code_syntax_theme", "Default") ?: "Default") }
+        var defaultDeviceThemeEnabled by androidx.compose.runtime.remember {
+            mutableStateOf(
+                hostPrefs.getBoolean(
+                    "default_device_theme_enabled",
+                    android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+                )
+            )
+        }
         var layoutEmulation by androidx.compose.runtime.remember { mutableStateOf(hostPrefs.getString("layout_emulation", "Auto") ?: "Auto") }
         var showWebPreview by androidx.compose.runtime.remember { mutableStateOf(false) }
         var webPreviewUrl by androidx.compose.runtime.remember { mutableStateOf("http://127.0.0.1:3000") }
@@ -437,6 +445,11 @@ fun AppNavigationScaffold(
         var showPostUpdateGitSignInDialog by androidx.compose.runtime.remember { mutableStateOf(false) }
         var requestedGitLoginReason by androidx.compose.runtime.remember { mutableStateOf<String?>(null) }
 
+        val isSystemDark = androidx.compose.foundation.isSystemInDarkTheme()
+        dev.agentic.core.designsystem.AgenticTheme(
+            darkTheme = if (defaultDeviceThemeEnabled) isSystemDark else true,
+            dynamicColor = defaultDeviceThemeEnabled
+        ) {
         Box(modifier = Modifier.fillMaxSize()) {
             JetskiWebViewHost(
                 requestInterceptor = requestInterceptor,
@@ -448,6 +461,7 @@ fun AppNavigationScaffold(
                 backendLifecycleManager = backendLifecycleManager,
                 rpcHandler = rpcHandler,
                 codeSyntaxTheme = codeSyntaxTheme,
+                defaultDeviceThemeEnabled = defaultDeviceThemeEnabled,
                 layoutEmulation = layoutEmulation,
                 reloadSignal = bundleReloadSignal,
                 showWebPreview = showWebPreview,
@@ -759,6 +773,11 @@ fun AppNavigationScaffold(
                                 codeSyntaxTheme = theme
                                 hostPrefs.edit().putString("code_syntax_theme", theme).apply()
                             },
+                            defaultDeviceThemeEnabled = defaultDeviceThemeEnabled,
+                            onDefaultDeviceThemeChange = { enabled ->
+                                defaultDeviceThemeEnabled = enabled
+                                hostPrefs.edit().putBoolean("default_device_theme_enabled", enabled).apply()
+                            },
                             biometricLockEnabled = biometricLockEnabled,
                             onBiometricLockChange = { enabled ->
                                 biometricLockEnabled = enabled
@@ -1021,6 +1040,7 @@ fun AppNavigationScaffold(
                     }
                 }
             }
+        }
         }
         return
     }

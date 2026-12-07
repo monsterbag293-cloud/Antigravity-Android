@@ -127,6 +127,8 @@ fun SettingsScreen(
     onDisableRemoteHost: (() -> Unit)? = null,
     codeSyntaxTheme: String = "Default",
     onCodeSyntaxThemeChange: ((String) -> Unit)? = null,
+    defaultDeviceThemeEnabled: Boolean = false,
+    onDefaultDeviceThemeChange: ((Boolean) -> Unit)? = null,
     biometricLockEnabled: Boolean = false,
     onBiometricLockChange: ((Boolean) -> Unit)? = null,
     layoutEmulation: String = "Auto",
@@ -983,6 +985,55 @@ fun SettingsScreen(
                                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = googleSans)
                                 )
                             }
+                        }
+                    }
+                }
+
+                if (onDefaultDeviceThemeChange != null) {
+                    val supportsDynamicColor = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        color = AgCard,
+                        border = BorderStroke(1.dp, AgCardBorder)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(18.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(
+                                    text = "Default Device Theme",
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontFamily = googleSans,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = if (supportsDynamicColor) {
+                                        "Use your device's Material 3 light or dark color palette."
+                                    } else {
+                                        "Requires Android 12+ for Material 3 dynamic colors."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = googleSans),
+                                    color = AgMutedText
+                                )
+                            }
+                            Switch(
+                                checked = supportsDynamicColor && defaultDeviceThemeEnabled,
+                                onCheckedChange = { if (supportsDynamicColor) onDefaultDeviceThemeChange.invoke(it) },
+                                enabled = supportsDynamicColor,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = AgAccentBlue,
+                                    uncheckedThumbColor = AgMutedText,
+                                    uncheckedTrackColor = AgSecondary
+                                )
+                            )
                         }
                     }
                 }
