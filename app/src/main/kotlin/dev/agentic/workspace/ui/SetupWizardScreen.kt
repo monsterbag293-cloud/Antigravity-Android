@@ -1,5 +1,7 @@
 package dev.agentic.workspace.ui
 
+import androidx.compose.ui.draw.scale
+
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -1119,34 +1121,10 @@ private fun parseBinaryKeyInput(raw: String): Pair<String?, String?> {
 
 @Composable
 private fun AntigravityArchEmblem(modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val path = Path().apply {
-            moveTo(w * 0.16f, h * 0.86f)
-            cubicTo(
-                w * 0.30f, h * 0.62f,
-                w * 0.40f, h * 0.14f,
-                w * 0.50f, h * 0.14f
-            )
-            cubicTo(
-                w * 0.60f, h * 0.14f,
-                w * 0.70f, h * 0.62f,
-                w * 0.84f, h * 0.86f
-            )
-        }
-        drawPath(
-            path = path,
-            brush = Brush.linearGradient(
-                colors = listOf(Color.White, Color(0xFFE0E0E0)),
-                start = Offset(0f, 0f),
-                end = Offset(w, h)
-            ),
-            style = Stroke(
-                width = w * 0.14f,
-                cap = StrokeCap.Round,
-                join = StrokeJoin.Round
-            )
-        )
-    }
+    androidx.compose.foundation.Image(
+        painter = androidx.compose.ui.res.painterResource(id = dev.agentic.workspace.R.mipmap.ic_launcher_foreground),
+        contentDescription = "Antigravity Logo",
+        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+        modifier = modifier.scale(1.35f)
+    )
 }

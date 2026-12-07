@@ -374,10 +374,15 @@ class AntigravityDocumentsProvider : DocumentsProvider() {
         fun documentIdForPath(context: Context, targetPath: String): String {
             val root = resolveWorkspacesRoot(context)
             val candidate = resolveHostPathForWorkspaceUri(context, targetPath)
-            if (!candidate.exists() && candidate.parentFile?.exists() == true) {
-                candidate.mkdirs()
+            val targetDir = if (candidate.isFile || (!candidate.exists() && candidate.name.contains('.'))) {
+                candidate.parentFile ?: candidate
+            } else {
+                candidate
             }
-            val rel = runCatching { candidate.canonicalFile.relativeTo(root.canonicalFile).path }.getOrNull()
+            if (!targetDir.exists() && targetDir.parentFile?.exists() == true) {
+                targetDir.mkdirs()
+            }
+            val rel = runCatching { targetDir.canonicalFile.relativeTo(root.canonicalFile).path }.getOrNull()
             return if (rel.isNullOrBlank()) ROOT_DOC_ID else rel.replace('\\', '/')
         }
     }

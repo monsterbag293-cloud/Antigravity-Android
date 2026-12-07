@@ -1,5 +1,7 @@
 package dev.agentic.workspace.ui
 
+import androidx.compose.ui.draw.scale
+
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -731,6 +733,57 @@ fun AppNavigationScaffold(
                 }
             }
 
+            var availableAppUpdate by androidx.compose.runtime.remember { mutableStateOf<GitHubReleaseUpdate?>(null) }
+            var updatePromptDismissed by androidx.compose.runtime.remember { mutableStateOf(false) }
+            var isDownloadingAppUpdate by androidx.compose.runtime.remember { mutableStateOf(false) }
+            var appUpdateProgress by androidx.compose.runtime.remember { mutableIntStateOf(0) }
+            var appUpdateError by androidx.compose.runtime.remember { mutableStateOf<String?>(null) }
+
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                val found = AppReleaseUpdater.checkForLatestStableRelease(context)
+                if (found != null) {
+                    availableAppUpdate = found
+                }
+            }
+
+            val pendingAppUpdate = availableAppUpdate
+            if (pendingAppUpdate != null &&
+                !updatePromptDismissed &&
+                !showHostSettingsDialog &&
+                !isUpdatingBackend &&
+                !(isUpdateRequired && !updateBannerDismissed) &&
+                !showPermsPopup &&
+                !showPostUpdateGitSignInDialog &&
+                activeGitPromptReason == null
+            ) {
+                AppUpdateAvailableDialog(
+                    update = pendingAppUpdate,
+                    isDownloading = isDownloadingAppUpdate,
+                    downloadProgress = appUpdateProgress,
+                    errorMessage = appUpdateError,
+                    onUpdateLater = {
+                        updatePromptDismissed = true
+                        appUpdateError = null
+                    },
+                    onUpdateNow = {
+                        isDownloadingAppUpdate = true
+                        appUpdateProgress = 0
+                        appUpdateError = null
+                        coroutineScope.launch {
+                            val res = AppReleaseUpdater.downloadAndLaunchInstaller(
+                                context = context,
+                                update = pendingAppUpdate,
+                                onProgress = { p -> appUpdateProgress = p }
+                            )
+                            isDownloadingAppUpdate = false
+                            res.onFailure { err ->
+                                appUpdateError = err.message ?: "Download failed"
+                            }
+                        }
+                    }
+                )
+            }
+
             if (showPostUpdateGitSignInDialog) {
                 dev.agentic.core.designsystem.GitAccountSignInDialog(
                     onDismiss = { showPostUpdateGitSignInDialog = false },
@@ -1357,6 +1410,15 @@ fun SettingThingsUpLoadingScreen(
                 .align(Alignment.Center)
                 .padding(horizontal = 32.dp)
         ) {
+            androidx.compose.foundation.Image(
+                painter = androidx.compose.ui.res.painterResource(id = dev.agentic.workspace.R.mipmap.ic_launcher_foreground),
+                contentDescription = "Antigravity Logo",
+                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                modifier = Modifier
+                    .size(64.dp)
+                    .scale(1.35f)
+            )
+            Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = "ANTIGRAVITY",
                 style = MaterialTheme.typography.headlineMedium.copy(

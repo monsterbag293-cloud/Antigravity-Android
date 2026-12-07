@@ -50,6 +50,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -220,6 +222,31 @@ fun JetskiWebViewHost(
         }
     }
 
+    var pendingSaveAsSourceFile by remember { mutableStateOf<File?>(null) }
+    val saveAsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("*/*")
+    ) { destUri ->
+        val src = pendingSaveAsSourceFile
+        pendingSaveAsSourceFile = null
+        if (destUri != null && src != null && src.exists()) {
+            importRestartScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                val ok = runCatching {
+                    context.contentResolver.openOutputStream(destUri)?.use { out ->
+                        src.inputStream().use { input -> input.copyTo(out) }
+                    }
+                    true
+                }.getOrDefault(false)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    android.widget.Toast.makeText(
+                        context,
+                        if (ok) "Saved ${src.name}" else "Failed to save ${src.name}",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+    }
+
     val fileChooserLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -239,7 +266,88 @@ fun JetskiWebViewHost(
             } else {
                 null
             }
-            callback.onReceiveValue(uris)
+            if (uris.isNullOrEmpty()) {
+                callback.onReceiveValue(uris)
+            } else {
+                importRestartScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    val uploadsDir = File(context.filesDir, "rootfs/tmp/gemini_app/uploads").apply { mkdirs() }
+                    val nowMs = System.currentTimeMillis()
+                    val existing = uploadsDir.listFiles()?.filter { it.isFile }?.sortedByDescending { it.lastModified() }.orEmpty()
+                    var keptBytes = 0L
+                    for (old in existing) {
+                        val tooOld = (nowMs - old.lastModified()) > 2L * 60L * 60L * 1000L
+                        if (tooOld || keptBytes > 50L * 1024L * 1024L) {
+                            runCatching { old.delete() }
+                        } else {
+                            keptBytes += old.length()
+                        }
+                    }
+                    val hasAllFiles = android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R ||
+                        android.os.Environment.isExternalStorageManager()
+                    val extRootPath = android.os.Environment.getExternalStorageDirectory().absolutePath.trimEnd('/')
+                    val jsAssignments = StringBuilder("window.__agyStagedFilePaths = window.__agyStagedFilePaths || {};")
+                    for (uri in uris) {
+                        val displayName = runCatching {
+                            context.contentResolver.query(
+                                uri,
+                                arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                                null,
+                                null,
+                                null
+                            )?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                        }.getOrNull()?.takeIf { it.isNotBlank() }
+                            ?: uri.lastPathSegment?.substringAfterLast('/')
+                            ?: "upload_${System.currentTimeMillis()}"
+                        val safeName = displayName.replace(Regex("[/\\\\:*?\"<>|]+"), "_")
+                            .ifBlank { "upload_${System.currentTimeMillis()}" }
+
+                        var directGuestPath: String? = null
+                        if (hasAllFiles) {
+                            if (uri.scheme == "file") {
+                                val p = uri.path.orEmpty()
+                                if (p.startsWith("$extRootPath/") && File(p).isFile) {
+                                    directGuestPath = "/tmp/gemini_app/storage/${p.removePrefix("$extRootPath/")}"
+                                }
+                            } else if (uri.authority == "com.android.externalstorage.documents") {
+                                val docId = runCatching { android.provider.DocumentsContract.getDocumentId(uri) }.getOrNull().orEmpty()
+                                if (docId.startsWith("primary:")) {
+                                    val rel = docId.removePrefix("primary:").trimStart('/')
+                                    if (rel.isNotEmpty() && File(extRootPath, rel).isFile) {
+                                        directGuestPath = "/tmp/gemini_app/storage/$rel"
+                                    }
+                                }
+                            }
+                        }
+
+                        if (directGuestPath != null) {
+                            jsAssignments.append(" window.__agyStagedFilePaths[${JSONObject.quote(displayName)}] = ${JSONObject.quote(directGuestPath)};")
+                            jsAssignments.append(" window.__agyStagedFilePaths[${JSONObject.quote(safeName)}] = ${JSONObject.quote(directGuestPath)};")
+                        } else {
+                            val destFile = File(uploadsDir, "${System.currentTimeMillis()}_$safeName")
+                            runCatching {
+                                context.contentResolver.openInputStream(uri)?.use { input ->
+                                    destFile.outputStream().use { out -> input.copyTo(out) }
+                                }
+                                if (destFile.exists() && destFile.length() > 0L) {
+                                    val guestPath = "/tmp/gemini_app/uploads/${destFile.name}"
+                                    jsAssignments.append(" window.__agyStagedFilePaths[${JSONObject.quote(displayName)}] = ${JSONObject.quote(guestPath)};")
+                                    jsAssignments.append(" window.__agyStagedFilePaths[${JSONObject.quote(safeName)}] = ${JSONObject.quote(guestPath)};")
+                                }
+                            }
+                        }
+                    }
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                        val wv = webViewRef
+                        if (wv != null) {
+                            wv.evaluateJavascript(jsAssignments.toString()) {
+                                callback.onReceiveValue(uris)
+                            }
+                        } else {
+                            callback.onReceiveValue(uris)
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -694,8 +802,24 @@ fun JetskiWebViewHost(
                             }
 
                             try {
-                                val realDir = dev.agentic.workspace.provider.AntigravityDocumentsProvider
+                                val normalizedPath = path.removePrefix("file://").trim()
+                                val isWorkspaceOrStorage = normalizedPath.startsWith("/tmp/gemini_app/workspaces/") ||
+                                    normalizedPath.startsWith("/tmp/gemini_app/storage/")
+                                if (!isWorkspaceOrStorage && normalizedPath.startsWith("/")) {
+                                    val internalPrFile = File(context.filesDir, "rootfs$normalizedPath")
+                                    if (internalPrFile.exists() && internalPrFile.isFile) {
+                                        pendingSaveAsSourceFile = internalPrFile
+                                        saveAsLauncher.launch(internalPrFile.name)
+                                        return@post
+                                    }
+                                }
+                                val resolvedTarget = dev.agentic.workspace.provider.AntigravityDocumentsProvider
                                     .resolveHostPathForWorkspaceUri(context, path)
+                                val realDir = if (resolvedTarget.isFile || (!resolvedTarget.exists() && resolvedTarget.name.contains('.'))) {
+                                    resolvedTarget.parentFile ?: resolvedTarget
+                                } else {
+                                    resolvedTarget
+                                }
                                 if (!realDir.exists()) realDir.mkdirs()
 
                                 val extRootPath = android.os.Environment.getExternalStorageDirectory().absolutePath.trimEnd('/')
@@ -1688,6 +1812,15 @@ fun JetskiWebViewHost(
                             .align(Alignment.Center)
                             .padding(horizontal = 32.dp)
                     ) {
+                        androidx.compose.foundation.Image(
+                            painter = androidx.compose.ui.res.painterResource(id = dev.agentic.workspace.R.mipmap.ic_launcher_foreground),
+                            contentDescription = "Antigravity Logo",
+                            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                            modifier = Modifier
+                                .size(64.dp)
+                                .scale(1.35f)
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
                         Text(
                             text = "ANTIGRAVITY",
                             style = androidx.compose.material3.MaterialTheme.typography.headlineMedium.copy(
@@ -1829,6 +1962,44 @@ fun JetskiWebViewHost(
     }
 }
 
+private fun resolveUniqueDownloadName(context: android.content.Context, baseName: String): String {
+    val dotIdx = baseName.lastIndexOf('.')
+    val (stem, ext) = if (dotIdx > 0) {
+        baseName.substring(0, dotIdx) to baseName.substring(dotIdx)
+    } else {
+        baseName to ""
+    }
+
+    fun existsInDownloads(name: String): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val found = runCatching {
+                context.contentResolver.query(
+                    android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    arrayOf(android.provider.MediaStore.Downloads._ID),
+                    "${android.provider.MediaStore.Downloads.DISPLAY_NAME} = ?",
+                    arrayOf(name),
+                    null
+                )?.use { it.moveToFirst() } ?: false
+            }.getOrDefault(false)
+            if (found) return true
+        }
+        @Suppress("DEPRECATION")
+        val downloadsDir = android.os.Environment.getExternalStoragePublicDirectory(
+            android.os.Environment.DIRECTORY_DOWNLOADS
+        )
+        return File(downloadsDir, name).exists()
+    }
+
+    if (!existsInDownloads(baseName)) return baseName
+    var counter = 1
+    while (counter <= 999) {
+        val candidate = "$stem ($counter)$ext"
+        if (!existsInDownloads(candidate)) return candidate
+        counter++
+    }
+    return "${stem}_${System.currentTimeMillis()}$ext"
+}
+
 private fun saveBase64DownloadToDevice(
     context: android.content.Context,
     mainHandler: android.os.Handler,
@@ -1848,9 +2019,10 @@ private fun saveBase64DownloadToDevice(
             base64OrDataUrl
         }
         val bytes = android.util.Base64.decode(pureBase64, android.util.Base64.DEFAULT)
-        val safeName = rawFileName.trim()
+        val rawSafeName = rawFileName.trim()
             .replace(Regex("[/\\\\:*?\"<>|]+"), "_")
             .ifEmpty { "antigravity_download_${System.currentTimeMillis()}" }
+        val safeName = resolveUniqueDownloadName(context, rawSafeName)
         val effectiveMime = resolvedMime.ifBlank { "application/octet-stream" }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -1910,11 +2082,12 @@ private fun enqueueHttpDownloadToDevice(
 ) {
     try {
         val guessed = android.webkit.URLUtil.guessFileName(url, contentDisposition, mimeType)
-        val finalName = (if (filenameHint.isNotBlank() && !filenameHint.equals("download", ignoreCase = true)) {
+        val rawFinalName = (if (filenameHint.isNotBlank() && !filenameHint.equals("download", ignoreCase = true)) {
             filenameHint
         } else {
             guessed
         }).replace(Regex("[/\\\\:*?\"<>|]+"), "_").ifEmpty { "download_${System.currentTimeMillis()}" }
+        val finalName = resolveUniqueDownloadName(context, rawFinalName)
 
         val dm = context.getSystemService(android.content.Context.DOWNLOAD_SERVICE) as android.app.DownloadManager
         val request = android.app.DownloadManager.Request(Uri.parse(url)).apply {
