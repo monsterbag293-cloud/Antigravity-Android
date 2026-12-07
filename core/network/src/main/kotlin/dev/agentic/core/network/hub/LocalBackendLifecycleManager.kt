@@ -163,6 +163,7 @@ class LocalBackendLifecycleManager(
             }
 
             val rootfsDir = provisioningManager.rootfsDir
+            runCatching { provisioningManager.ensureRuntimeEnvironmentGuide() }
             val nativeLibDir = context.applicationInfo.nativeLibraryDir
             val prootFile = File(nativeLibDir, "libproot.so")
             val loaderFile = File(nativeLibDir, "libproot_loader.so")
