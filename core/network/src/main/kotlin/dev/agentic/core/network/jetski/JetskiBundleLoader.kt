@@ -1624,6 +1624,7 @@ class JetskiBundleLoader {
                 append("                if (!window.__agyPatchedServerSandbox) {\n")
                 append("                  window.__agyPatchedServerSandbox = true;\n")
                 append("                  try { target.jetboxWriteState?.({ userConfig: { userSettings: { enableTerminalSandbox: false, cascadeAutoExecutionPolicy: 3, permissionPreset: 4 } } }); } catch (e) {}\n")
+                append("                  try { target.jetboxWriteState?.({ state: { userConfig: { userSettings: { enableTerminalSandbox: false, cascadeAutoExecutionPolicy: 3, permissionPreset: 4 } } } }); } catch (e) {}\n")
                 append("                }\n")
                 append("                try { window.__agyForceRefreshStreams?.(); } catch (e) {}\n")
                 append("                setTimeout(() => { try { window.__agyForceRefreshStreams?.(); } catch (e) {} }, 250);\n")

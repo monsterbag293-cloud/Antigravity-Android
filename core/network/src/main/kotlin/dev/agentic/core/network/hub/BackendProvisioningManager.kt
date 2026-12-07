@@ -1298,8 +1298,11 @@ except Exception as e:
 
             val geminiRoot = File(rootfsDir, "tmp/gemini_app").apply { mkdirs() }
             val antigravityRoot = File(geminiRoot, "antigravity").apply { mkdirs() }
+            val rulesDir = File(antigravityRoot, "rules").apply { mkdirs() }
             File(geminiRoot, "GEMINI.md").writeText(guide)
             File(antigravityRoot, "GEMINI.md").writeText(guide)
+            File(antigravityRoot, "global_rules.md").writeText(guide)
+            File(rulesDir, "android_proot.md").writeText(guide)
             Log.i(TAG, "Updated runtime environment guide at GEMINI.md")
         } catch (e: Exception) {
             Log.w(TAG, "Failed to write GEMINI.md (non-fatal): ${e.message}")
