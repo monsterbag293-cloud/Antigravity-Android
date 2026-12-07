@@ -721,7 +721,6 @@ fun AppNavigationScaffold(
 
             var availableAppUpdate by androidx.compose.runtime.remember { mutableStateOf<GitHubReleaseUpdate?>(null) }
             var updatePromptDismissed by androidx.compose.runtime.remember { mutableStateOf(false) }
-            var isPreviewingAppUpdate by androidx.compose.runtime.remember { mutableStateOf(false) }
             var isDownloadingAppUpdate by androidx.compose.runtime.remember { mutableStateOf(false) }
             var appUpdateProgress by androidx.compose.runtime.remember { mutableIntStateOf(0) }
             var appUpdateError by androidx.compose.runtime.remember { mutableStateOf<String?>(null) }
@@ -750,32 +749,21 @@ fun AppNavigationScaffold(
                     errorMessage = appUpdateError,
                     onUpdateLater = {
                         updatePromptDismissed = true
-                        isPreviewingAppUpdate = false
                         appUpdateError = null
                     },
                     onUpdateNow = {
-                        if (isPreviewingAppUpdate) {
-                            updatePromptDismissed = true
-                            isPreviewingAppUpdate = false
-                            android.widget.Toast.makeText(
-                                context,
-                                "Preview mode: on a real release, this downloads the APK and opens Package Installer.",
-                                android.widget.Toast.LENGTH_SHORT
-                            ).show()
-                        } else {
-                            isDownloadingAppUpdate = true
-                            appUpdateProgress = 0
-                            appUpdateError = null
-                            coroutineScope.launch {
-                                val res = AppReleaseUpdater.downloadAndLaunchInstaller(
-                                    context = context,
-                                    update = pendingAppUpdate,
-                                    onProgress = { p -> appUpdateProgress = p }
-                                )
-                                isDownloadingAppUpdate = false
-                                res.onFailure { err ->
-                                    appUpdateError = err.message ?: "Download failed"
-                                }
+                        isDownloadingAppUpdate = true
+                        appUpdateProgress = 0
+                        appUpdateError = null
+                        coroutineScope.launch {
+                            val res = AppReleaseUpdater.downloadAndLaunchInstaller(
+                                context = context,
+                                update = pendingAppUpdate,
+                                onProgress = { p -> appUpdateProgress = p }
+                            )
+                            isDownloadingAppUpdate = false
+                            res.onFailure { err ->
+                                appUpdateError = err.message ?: "Download failed"
                             }
                         }
                     }
@@ -1085,16 +1073,22 @@ fun AppNavigationScaffold(
                             onPreviewAppUpdateDialog = {
                                 showHostSettingsDialog = false
                                 updatePromptDismissed = false
-                                isPreviewingAppUpdate = true
                                 appUpdateError = null
-                                availableAppUpdate = GitHubReleaseUpdate(
-                                    tagName = "v1.3.2",
-                                    title = "Antigravity for Android v1.3.2 (Preview)",
-                                    body = "Simulated GitHub latest release update prompt.",
-                                    apkUrl = "https://github.com/monsterbag293-cloud/Antigravity-Android/releases/latest",
-                                    apkName = "antigravity-v1.3.2-release.apk",
-                                    sizeBytes = 43_855_064L
-                                )
+                                coroutineScope.launch {
+                                    val found = AppReleaseUpdater.checkForLatestStableRelease(
+                                        context = context,
+                                        overrideCurrentVersion = "1.2.0"
+                                    )
+                                    if (found != null) {
+                                        availableAppUpdate = found
+                                    } else {
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            "No published GitHub latest release with an APK found.",
+                                            android.widget.Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                }
                             }
                         )
                     }

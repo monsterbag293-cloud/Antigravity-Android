@@ -945,7 +945,7 @@ fun SettingsScreen(
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Text(
-                                        text = "Preview App Update Popup (Older Build Demo)",
+                                        text = "Test Live GitHub Updater (Simulate v1.2.0)",
                                         fontFamily = googleSans,
                                         color = AgAccentBlue,
                                         fontSize = 12.sp

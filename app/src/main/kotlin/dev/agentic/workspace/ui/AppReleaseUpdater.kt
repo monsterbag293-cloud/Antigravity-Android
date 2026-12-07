@@ -47,9 +47,12 @@ object AppReleaseUpdater {
     private const val LATEST_RELEASE_API =
         "https://api.github.com/repos/monsterbag293-cloud/Antigravity-Android/releases/latest"
 
-    suspend fun checkForLatestStableRelease(context: Context): GitHubReleaseUpdate? = withContext(Dispatchers.IO) {
+    suspend fun checkForLatestStableRelease(
+        context: Context,
+        overrideCurrentVersion: String? = null
+    ): GitHubReleaseUpdate? = withContext(Dispatchers.IO) {
         runCatching {
-            val currentVersion = runCatching {
+            val currentVersion = overrideCurrentVersion?.takeIf { it.isNotBlank() } ?: runCatching {
                 context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
             }.getOrDefault("")
             if (currentVersion.isBlank()) return@runCatching null
