@@ -201,8 +201,9 @@ fun JetskiWebViewHost(
 
     var pendingSaveAsSourceFile by remember { mutableStateOf<File?>(null) }
     val saveAsLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("*/*")
-    ) { destUri ->
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val destUri = if (result.resultCode == Activity.RESULT_OK) result.data?.data else null
         val src = pendingSaveAsSourceFile
         pendingSaveAsSourceFile = null
         if (destUri != null && src != null && src.exists()) {
@@ -793,8 +794,17 @@ fun JetskiWebViewHost(
                                     val internalPrFile = File(context.filesDir, "rootfs$normalizedPath")
                                     if (internalPrFile.exists() && internalPrFile.isFile) {
                                         val cleanTitle = internalPrFile.name.replace(Regex("^\\d{10,}_"), "").ifBlank { internalPrFile.name }
+                                        val ext = cleanTitle.substringAfterLast('.', "").lowercase()
+                                        val resolvedMime = android.webkit.MimeTypeMap.getSingleton()
+                                            .getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+                                        val uniqueTitle = resolveUniqueDownloadName(context, cleanTitle, resolvedMime)
                                         pendingSaveAsSourceFile = internalPrFile
-                                        saveAsLauncher.launch(cleanTitle)
+                                        val createIntent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                                            addCategory(Intent.CATEGORY_OPENABLE)
+                                            type = resolvedMime
+                                            putExtra(Intent.EXTRA_TITLE, uniqueTitle)
+                                        }
+                                        saveAsLauncher.launch(createIntent)
                                         return@post
                                     }
                                 }
@@ -1928,7 +1938,11 @@ fun JetskiWebViewHost(
     }
 }
 
-private fun resolveUniqueDownloadName(context: android.content.Context, baseName: String): String {
+private fun resolveUniqueDownloadName(
+    context: android.content.Context,
+    baseName: String,
+    mimeType: String = "application/octet-stream"
+): String {
     val dotIdx = baseName.lastIndexOf('.')
     val (stem, ext) = if (dotIdx > 0) {
         baseName.substring(0, dotIdx) to baseName.substring(dotIdx)
@@ -1937,9 +1951,16 @@ private fun resolveUniqueDownloadName(context: android.content.Context, baseName
     }
 
     fun existsInDownloads(name: String): Boolean {
+        @Suppress("DEPRECATION")
+        val downloadsDir = android.os.Environment.getExternalStoragePublicDirectory(
+            android.os.Environment.DIRECTORY_DOWNLOADS
+        )
+        if (File(downloadsDir, name).exists()) return true
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val found = runCatching {
-                context.contentResolver.query(
+            val resolver = context.contentResolver
+            val queried = runCatching {
+                resolver.query(
                     android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,
                     arrayOf(android.provider.MediaStore.Downloads._ID),
                     "${android.provider.MediaStore.Downloads.DISPLAY_NAME} = ?",
@@ -1947,13 +1968,35 @@ private fun resolveUniqueDownloadName(context: android.content.Context, baseName
                     null
                 )?.use { it.moveToFirst() } ?: false
             }.getOrDefault(false)
-            if (found) return true
+            if (queried) return true
+
+            // Scoped storage hides Downloads owned by other apps from query().
+            // Probe MediaStore.insert() with IS_PENDING=1: if MediaStore renames DISPLAY_NAME, it collided.
+            val collided = runCatching {
+                val values = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.Downloads.DISPLAY_NAME, name)
+                    put(android.provider.MediaStore.Downloads.MIME_TYPE, mimeType.ifBlank { "application/octet-stream" })
+                    put(android.provider.MediaStore.Downloads.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS)
+                    put(android.provider.MediaStore.Downloads.IS_PENDING, 1)
+                }
+                val probeUri = resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                if (probeUri != null) {
+                    val actualName = resolver.query(
+                        probeUri,
+                        arrayOf(android.provider.MediaStore.Downloads.DISPLAY_NAME),
+                        null,
+                        null,
+                        null
+                    )?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                    resolver.delete(probeUri, null, null)
+                    actualName != null && actualName != name
+                } else {
+                    false
+                }
+            }.getOrDefault(false)
+            if (collided) return true
         }
-        @Suppress("DEPRECATION")
-        val downloadsDir = android.os.Environment.getExternalStoragePublicDirectory(
-            android.os.Environment.DIRECTORY_DOWNLOADS
-        )
-        return File(downloadsDir, name).exists()
+        return false
     }
 
     if (!existsInDownloads(baseName)) return baseName
@@ -1988,8 +2031,12 @@ private fun saveBase64DownloadToDevice(
         val rawSafeName = rawFileName.trim()
             .replace(Regex("[/\\\\:*?\"<>|]+"), "_")
             .ifEmpty { "antigravity_download_${System.currentTimeMillis()}" }
-        val safeName = resolveUniqueDownloadName(context, rawSafeName)
-        val effectiveMime = resolvedMime.ifBlank { "application/octet-stream" }
+        val inferredExt = rawSafeName.substringAfterLast('.', "").lowercase()
+        val effectiveMime = resolvedMime.ifBlank {
+            android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(inferredExt)
+                ?: "application/octet-stream"
+        }
+        val safeName = resolveUniqueDownloadName(context, rawSafeName, effectiveMime)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = android.content.ContentValues().apply {
@@ -2053,7 +2100,11 @@ private fun enqueueHttpDownloadToDevice(
         } else {
             guessed
         }).replace(Regex("[/\\\\:*?\"<>|]+"), "_").ifEmpty { "download_${System.currentTimeMillis()}" }
-        val finalName = resolveUniqueDownloadName(context, rawFinalName)
+        val inferredExt = rawFinalName.substringAfterLast('.', "").lowercase()
+        val effectiveMime = mimeType?.takeIf { it.isNotBlank() }
+            ?: android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(inferredExt)
+            ?: "application/octet-stream"
+        val finalName = resolveUniqueDownloadName(context, rawFinalName, effectiveMime)
 
         val dm = context.getSystemService(android.content.Context.DOWNLOAD_SERVICE) as android.app.DownloadManager
         val request = android.app.DownloadManager.Request(Uri.parse(url)).apply {
