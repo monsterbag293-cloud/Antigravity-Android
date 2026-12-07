@@ -343,7 +343,14 @@ class AntigravityDocumentsProvider : DocumentsProvider() {
 
         fun resolveHostPathForWorkspaceUri(context: Context, targetPath: String): File {
             val root = resolveWorkspacesRoot(context)
-            val normalized = targetPath.removePrefix("file://").trim()
+            val normalized = runCatching {
+                java.net.URLDecoder.decode(
+                    targetPath.removePrefix("file://").substringBefore('#').substringBefore('?').trim(),
+                    "UTF-8"
+                )
+            }.getOrDefault(
+                targetPath.removePrefix("file://").substringBefore('#').substringBefore('?').trim()
+            )
             val externalRoot = Environment.getExternalStorageDirectory()
             return when {
                 normalized.startsWith("/tmp/gemini_app/storage/") -> {

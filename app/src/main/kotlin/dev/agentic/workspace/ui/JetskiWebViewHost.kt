@@ -802,14 +802,22 @@ fun JetskiWebViewHost(
                             }
 
                             try {
-                                val normalizedPath = path.removePrefix("file://").trim()
+                                val normalizedPath = runCatching {
+                                    java.net.URLDecoder.decode(
+                                        path.removePrefix("file://").substringBefore('#').substringBefore('?').trim(),
+                                        "UTF-8"
+                                    )
+                                }.getOrDefault(
+                                    path.removePrefix("file://").substringBefore('#').substringBefore('?').trim()
+                                )
                                 val isWorkspaceOrStorage = normalizedPath.startsWith("/tmp/gemini_app/workspaces/") ||
                                     normalizedPath.startsWith("/tmp/gemini_app/storage/")
                                 if (!isWorkspaceOrStorage && normalizedPath.startsWith("/")) {
                                     val internalPrFile = File(context.filesDir, "rootfs$normalizedPath")
                                     if (internalPrFile.exists() && internalPrFile.isFile) {
+                                        val cleanTitle = internalPrFile.name.replace(Regex("^\\d{10,}_"), "").ifBlank { internalPrFile.name }
                                         pendingSaveAsSourceFile = internalPrFile
-                                        saveAsLauncher.launch(internalPrFile.name)
+                                        saveAsLauncher.launch(cleanTitle)
                                         return@post
                                     }
                                 }
