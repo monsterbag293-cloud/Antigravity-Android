@@ -2,8 +2,8 @@
 
 **Version:** `1.3.1` (`versionCode = 6`)  
 **Release Artifact:** `dist/antigravity-v1.3.1-release.apk`  
-**Size:** `43,856,172` bytes (~41.82 MB)  
-**SHA-256:** `fdc30b715d4be8f6b6794c805d9ea1ca4eed7e224bf072213f4ac77cb0551c7b`
+**Size:** `43,810,424` bytes (~41.78 MB)  
+**SHA-256:** `ef11ede43584abbe7b7b070004d3f9c7457c6b24f5dc0d98cf5b4d9f6f13e8ac`
 
 ---
 

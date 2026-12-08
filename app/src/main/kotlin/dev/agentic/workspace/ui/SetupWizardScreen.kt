@@ -734,7 +734,7 @@ fun SetupWizardScreen(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Unofficial compatibility container • Open-Source Notices",
+                    text = "Unofficial compatibility container â€¢ Open-Source Notices",
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = googleSans),
                     color = AgSubtleText
                 )
@@ -1125,6 +1125,6 @@ private fun AntigravityArchEmblem(modifier: Modifier = Modifier) {
         painter = androidx.compose.ui.res.painterResource(id = dev.agentic.workspace.R.mipmap.ic_launcher_foreground),
         contentDescription = "Antigravity Logo",
         contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-        modifier = modifier.scale(1.35f)
+        modifier = modifier.scale(1.62f)
     )
 }
