@@ -2,14 +2,14 @@
 
 **Version:** `1.3.1` (`versionCode = 6`)  
 **Release Artifact:** `dist/antigravity-v1.3.1-release.apk`  
-**Size:** `43,855,844` bytes (~41.82 MB)  
-**SHA-256:** `93d3951b4056ab7c39f877a530a5a994ef5cfe02bf5d15d03a089d58ef60527e`
+**Size:** `43,856,172` bytes (~41.82 MB)  
+**SHA-256:** `fdc30b715d4be8f6b6794c805d9ea1ca4eed7e224bf072213f4ac77cb0551c7b`
 
 ---
 
 ## What's New in v1.3.1 (Hotfix)
 
-- **Updated App Logo:** Replaced the legacy white arch/horseshoe emblem with the updated orange **Antigravity** app logo across the Android launcher icon, Setup Wizard, Onboarding install screen, and both loading splash overlays.
+- **Updated App Logo:** Replaced the legacy white arch/horseshoe emblem with the updated gradient **Antigravity** app logo across the Android launcher icon, Setup Wizard, Onboarding install screen, and both loading splash overlays.
 - **In-App GitHub Release Auto-Updater:** Added an automatic startup check against GitHub's latest stable release (`prerelease == false` only, ignoring upcoming nightly pre-releases) with an Antigravity-styled **Update Available** dialog (**Update Later** / **Update**), live APK download progress, and one-tap Android Package Installer launch.
 - **Fixed Chat File Uploads:**
   - Picked external storage files are mapped directly to `/tmp/gemini_app/storage/...` with zero copy when All Files Access is granted, and opaque `content://` uploads are staged into `/tmp/gemini_app/uploads/` with automatic pruning (>2 hours / >50 MB).
