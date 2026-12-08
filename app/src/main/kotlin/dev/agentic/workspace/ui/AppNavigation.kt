@@ -1397,7 +1397,7 @@ fun SettingThingsUpLoadingScreen(
         val stageMessage = when (state) {
             is LocalBackendLifecycleManager.LocalBackendState.Provisioning -> {
                 val msg = state.message.takeIf { it.isNotBlank() } ?: "Preparing workspace..."
-                if (state.stage.isNotBlank()) "$msg • ${state.stage}" else msg
+                if (state.stage.isNotBlank()) "$msg â€¢ ${state.stage}" else msg
             }
             is LocalBackendLifecycleManager.LocalBackendState.Starting -> "Starting engine..."
             else -> "Finalizing..."
@@ -1416,7 +1416,7 @@ fun SettingThingsUpLoadingScreen(
                 contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                 modifier = Modifier
                     .size(64.dp)
-                    .scale(1.35f)
+                    .scale(1.62f)
             )
             Spacer(modifier = Modifier.height(10.dp))
             Text(
@@ -1447,7 +1447,7 @@ fun SettingThingsUpLoadingScreen(
             )
             Spacer(modifier = Modifier.height(12.dp))
             Text(
-                text = "$percent% • Estimated wait: ~$estimatedWaitSec sec",
+                text = "$percent% â€¢ Estimated wait: ~$estimatedWaitSec sec",
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontFamily = googleSans.medium
                 ),

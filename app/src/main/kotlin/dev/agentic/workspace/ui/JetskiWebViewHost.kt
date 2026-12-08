@@ -1742,7 +1742,7 @@ fun JetskiWebViewHost(
                     is LocalBackendLifecycleManager.LocalBackendState.Provisioning -> {
                         val p = s.percent.coerceIn(1, 99)
                         val msg = if (s.message.isNotBlank()) s.message else "Preparing workspace..."
-                        val sub = if (s.stage.isNotBlank()) "Setup • ${s.stage}" else "Extracting and verifying backend..."
+                        val sub = if (s.stage.isNotBlank()) "Setup â€¢ ${s.stage}" else "Extracting and verifying backend..."
                         Triple(p, msg, sub)
                     }
                     is LocalBackendLifecycleManager.LocalBackendState.Starting -> {
@@ -1794,7 +1794,7 @@ fun JetskiWebViewHost(
                             contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                             modifier = Modifier
                                 .size(64.dp)
-                                .scale(1.35f)
+                                .scale(1.62f)
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
@@ -1825,7 +1825,7 @@ fun JetskiWebViewHost(
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
-                            text = "$displayPercent% • Estimated wait: ~$estSec sec",
+                            text = "$displayPercent% â€¢ Estimated wait: ~$estSec sec",
                             style = androidx.compose.material3.MaterialTheme.typography.labelMedium.copy(
                                 fontFamily = googleSans.medium
                             ),
