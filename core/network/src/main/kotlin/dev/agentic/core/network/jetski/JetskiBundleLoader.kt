@@ -231,18 +231,64 @@ class JetskiBundleLoader {
 
         private fun diskPatchedMainJsFile(): File? {
             val dir = backingFile.parentFile ?: return null
-            return File(dir, "${backingFile.name}.patched_v140_p5_${backingFile.length()}_${backingFile.lastModified()}.js")
+            return File(dir, "${backingFile.name}.patched_v150_p3_${backingFile.length()}_${backingFile.lastModified()}.js")
+        }
+
+        private fun diskPatchReportFile(diskCache: File?): File? =
+            diskCache?.let { File(it.parentFile, "${it.name}.report") }
+
+        private fun parseReportFile(file: File?): JetskiPatchReport? {
+            if (file == null || !file.isFile) return null
+            return runCatching {
+                val map = file.readLines().mapNotNull { line ->
+                    val idx = line.indexOf('=')
+                    if (idx <= 0) null else line.substring(0, idx) to line.substring(idx + 1).toBoolean()
+                }.toMap()
+                if (map.isEmpty()) return null
+                JetskiPatchReport(
+                    splitMatched = map["splitMatched"] ?: false,
+                    cloudHierarchyMatched = map["cloudHierarchyMatched"] ?: false,
+                    browserAuxMatched = map["browserAuxMatched"] ?: false,
+                    menuMobileMatched = map["menuMobileMatched"] ?: false,
+                    modelFinalFocusMatched = map["modelFinalFocusMatched"] ?: false,
+                    chevronMatched = map["chevronMatched"] ?: false,
+                    hideThinkingEffortFixed = map["hideThinkingEffortFixed"] ?: false,
+                    avatarSpacerFixed = map["avatarSpacerFixed"] ?: false,
+                    appVersionMatched = map["appVersionMatched"] ?: false,
+                    newestFirstFixed = map["newestFirstFixed"] ?: false,
+                    orchestratorMergedMatched = map["orchestratorMergedMatched"] ?: false
+                )
+            }.getOrNull()
+        }
+
+        private fun serializeReport(r: JetskiPatchReport): String = buildString {
+            appendLine("splitMatched=${r.splitMatched}")
+            appendLine("cloudHierarchyMatched=${r.cloudHierarchyMatched}")
+            appendLine("browserAuxMatched=${r.browserAuxMatched}")
+            appendLine("menuMobileMatched=${r.menuMobileMatched}")
+            appendLine("modelFinalFocusMatched=${r.modelFinalFocusMatched}")
+            appendLine("chevronMatched=${r.chevronMatched}")
+            appendLine("hideThinkingEffortFixed=${r.hideThinkingEffortFixed}")
+            appendLine("avatarSpacerFixed=${r.avatarSpacerFixed}")
+            appendLine("appVersionMatched=${r.appVersionMatched}")
+            appendLine("newestFirstFixed=${r.newestFirstFixed}")
+            appendLine("orchestratorMergedMatched=${r.orchestratorMergedMatched}")
         }
 
         @Synchronized
         private fun getOrPatchMainJs(): ByteArray? {
             cachedPatchedMainJs?.let { return it }
             val diskCache = diskPatchedMainJsFile()
+            val reportFile = diskPatchReportFile(diskCache)
             if (diskCache != null && diskCache.exists() && diskCache.length() > 1_000_000L) {
-                val cached = runCatching { diskCache.readBytes() }.getOrNull()
-                if (cached != null) {
-                    cachedPatchedMainJs = cached
-                    return cached
+                val restoredReport = parseReportFile(reportFile)
+                if (restoredReport != null) {
+                    val cached = runCatching { diskCache.readBytes() }.getOrNull()
+                    if (cached != null) {
+                        lastPatchReport = restoredReport
+                        cachedPatchedMainJs = cached
+                        return cached
+                    }
                 }
             }
             val raw = readAssetBytes("main.js") ?: return null
@@ -250,13 +296,19 @@ class JetskiBundleLoader {
             if (diskCache != null) {
                 runCatching {
                     diskCache.parentFile?.listFiles()?.forEach { f ->
-                        if (f.name.startsWith("${backingFile.name}.patched_") && f.name != diskCache.name) {
+                        if (f.name.startsWith("${backingFile.name}.patched_") &&
+                            f.name != diskCache.name &&
+                            f.name != reportFile?.name
+                        ) {
                             f.delete()
                         }
                     }
                     val tmp = File(diskCache.parentFile, "${diskCache.name}.tmp")
                     tmp.writeBytes(patched)
                     tmp.renameTo(diskCache)
+                    lastPatchReport?.let { rep ->
+                        reportFile?.writeText(serializeReport(rep), Charsets.UTF_8)
+                    }
                 }
             }
             return patched
@@ -1302,12 +1354,12 @@ class JetskiBundleLoader {
               }
               .agy-shell {
                 padding-top: var(--ag-status-bar-top, 0px) !important;
-                padding-bottom: calc(max(0px, var(--ag-nav-bar-bottom, 0px) - 14px) + var(--ag-ime-bottom, 0px)) !important;
+                padding-bottom: max(calc(max(0px, var(--ag-nav-bar-bottom, 0px) - 14px)), var(--ag-ime-total-bottom, 0px)) !important;
                 box-sizing: border-box !important;
               }
               body.agy-layout-tablet .agy-shell {
                 padding-top: var(--ag-status-bar-top, 0px) !important;
-                padding-bottom: calc(max(0px, var(--ag-nav-bar-bottom, 0px) - 14px) + var(--ag-ime-bottom, 0px)) !important;
+                padding-bottom: max(calc(max(0px, var(--ag-nav-bar-bottom, 0px) - 14px)), var(--ag-ime-total-bottom, 0px)) !important;
               }
               body.agy-layout-tablet [data-testid="sidebar-split"] > .flex:first-child,
               body.agy-layout-tablet [data-testid="aux-pane-split"] > div:last-child,
@@ -1322,6 +1374,7 @@ class JetskiBundleLoader {
                 top: 0 !important;
                 height: 100dvh !important;
                 padding-top: var(--ag-status-bar-top, 0px) !important;
+                padding-bottom: var(--ag-ime-total-bottom, 0px) !important;
                 box-sizing: border-box !important;
               }
               html.agy-ime-animating [data-testid="chat-input"],
@@ -1339,6 +1392,14 @@ class JetskiBundleLoader {
               body.agy-layout-phone .agy-sheet {
                 padding-bottom: max(12px, var(--ag-nav-bar-bottom, 0px)) !important;
                 box-sizing: border-box !important;
+              }
+              /* Stop hidden loading spinner behind mounted xterm from burning 120fps CPU/GPU frames */
+              [data-testid="terminal-active"]:has(.xterm) .animate-spin {
+                animation: none !important;
+                display: none !important;
+              }
+              [data-testid="terminal-active"] .xterm {
+                contain: layout style paint !important;
               }
 
               /* 5. Mic Recording Red Circle + 3 White Waveform Bars */
@@ -1515,12 +1576,29 @@ class JetskiBundleLoader {
                 append("      });\n")
                 append("    };\n")
                 append("    window.__agyOnImeProgress = function(dp) {};\n")
-                append("    window.__agyOnImeSettled = function(dp) {\n")
+                append("    window.__agyOnImeSettled = function(dp, terminalTotalDp, navDp) {\n")
                 append("      if (typeof dp === 'number' && dp >= 0) {\n")
                 append("        if (imeRaf) { cancelAnimationFrame(imeRaf); imeRaf = 0; }\n")
                 append("        document.documentElement.classList.remove('agy-ime-animating');\n")
                 append("        document.documentElement.style.setProperty('--ag-ime-anim', '0px');\n")
                 append("        document.documentElement.style.setProperty('--ag-ime-bottom', dp + 'px');\n")
+                append("        const resolvedNav = typeof navDp === 'number' && navDp >= 0 ? navDp : (parseFloat(document.documentElement.style.getPropertyValue('--ag-nav-bar-bottom') || '0') || 0);\n")
+                append("        const totalBottom = (typeof terminalTotalDp === 'number' && terminalTotalDp > 0) ? terminalTotalDp : (dp > 0 ? (resolvedNav + dp) : 0);\n")
+                append("        const prevTotal = document.documentElement.style.getPropertyValue('--ag-ime-total-bottom') || '';\n")
+                append("        const nextTotal = totalBottom + 'px';\n")
+                append("        document.documentElement.style.setProperty('--ag-ime-total-bottom', nextTotal);\n")
+                append("        if (prevTotal !== nextTotal && document.querySelector('.xterm')) {\n")
+                append("          requestAnimationFrame(function() {\n")
+                append("            try { window.dispatchEvent(new Event('resize')); } catch (_) {}\n")
+                append("            requestAnimationFrame(function() {\n")
+                append("              try {\n")
+                append("                document.querySelectorAll('.xterm-viewport').forEach(function(vp) {\n")
+                append("                  if (vp.scrollHeight > vp.clientHeight) vp.scrollTop = vp.scrollHeight;\n")
+                append("                });\n")
+                append("              } catch (_) {}\n")
+                append("            });\n")
+                append("          });\n")
+                append("        }\n")
                 append("      }\n")
                 append("    };\n")
                 append("    const nbDp = window.__ANTIGRAVITY_ANDROID_BRIDGE__?.getNavBarInsetDp?.();\n")
@@ -2511,8 +2589,9 @@ class JetskiBundleLoader {
                 append("    };\n")
                 append("    if (typeof MutationObserver !== 'undefined') {\n")
                 append("      let hookRaf = 0;\n")
-                append("      const obs = new MutationObserver(() => {\n")
+                append("      const obs = new MutationObserver((mutations) => {\n")
                 append("        if (hookRaf) return;\n")
+                append("        if (mutations && mutations.length && mutations.every((m) => ((m.target && m.target.closest ? m.target : m.target?.parentElement)?.closest?.('.xterm, .xterm-helpers')))) return;\n")
                 append("        hookRaf = requestAnimationFrame(() => { hookRaf = 0; attachAndroidProjectHook(); });\n")
                 append("      });\n")
                 append("      if (document.body) obs.observe(document.body, { childList: true, subtree: true });\n")
@@ -2834,8 +2913,9 @@ class JetskiBundleLoader {
                 append("        }, { capture: true, passive: false });\n")
                 append("        let lastConvPath = '';\n")
                 append("        let convObsRaf = 0;\n")
-                append("        const convObs = new MutationObserver(() => {\n")
+                append("        const convObs = new MutationObserver((mutations) => {\n")
                 append("          if (isSidebarAnimating || isDraggingDrawer || convObsRaf) return;\n")
+                append("          if (mutations && mutations.length && mutations.every((m) => ((m.target && m.target.closest ? m.target : m.target?.parentElement)?.closest?.('.xterm, .xterm-helpers')))) return;\n")
                 append("          convObsRaf = requestAnimationFrame(() => {\n")
                 append("            convObsRaf = 0;\n")
                 append("            const list = document.querySelector('[data-step-list]');\n")
@@ -2907,8 +2987,9 @@ class JetskiBundleLoader {
                 append("          return /terminal input/i.test(al);\n")
                 append("        }\n")
                 append("        function configureTerminalInput(el) {\n")
-                append("          if (!el || el.nodeType !== 1) return;\n")
+                append("          if (!el || el.nodeType !== 1 || el.dataset?.agyTermConfigured === '1') return;\n")
                 append("          try {\n")
+                append("            if (el.dataset) el.dataset.agyTermConfigured = '1';\n")
                 append("            el.setAttribute('autocomplete', 'off');\n")
                 append("            el.setAttribute('autocorrect', 'off');\n")
                 append("            el.setAttribute('autocapitalize', 'off');\n")
@@ -3029,6 +3110,51 @@ class JetskiBundleLoader {
                 append("            } catch (_) {}\n")
                 append("          }, 0);\n")
                 append("        }, true);\n")
+                append("        window.__agySendTerminalKey = function(spec) {\n")
+                append("          try {\n")
+                append("            if (!spec) return false;\n")
+                append("            const el = (isTerminalInput(document.activeElement) ? document.activeElement : null) ||\n")
+                append("              document.querySelector('.xterm textarea.xterm-helper-textarea, .xterm textarea');\n")
+                append("            if (!el) return false;\n")
+                append("            window.__agyAllowFocusUntil = Date.now() + 300;\n")
+                append("            configureTerminalInput(el);\n")
+                append("            if (document.activeElement !== el) {\n")
+                append("              try { origFocus.call(el, { preventScroll: true }); } catch (_) {}\n")
+                append("            }\n")
+                append("            if (spec.text) {\n")
+                append("              let inserted = false;\n")
+                append("              try { inserted = document.execCommand('insertText', false, spec.text); } catch (_) {}\n")
+                append("              if (!inserted) {\n")
+                append("                try {\n")
+                append("                  el.value = (el.value || '') + spec.text;\n")
+                append("                  el.dispatchEvent(new InputEvent('input', {\n")
+                append("                    inputType: 'insertText',\n")
+                append("                    data: spec.text,\n")
+                append("                    bubbles: true,\n")
+                append("                    cancelable: true\n")
+                append("                  }));\n")
+                append("                } catch (_) {}\n")
+                append("              }\n")
+                append("              return true;\n")
+                append("            }\n")
+                append("            const opts = {\n")
+                append("              key: spec.key || '',\n")
+                append("              code: spec.code || '',\n")
+                append("              keyCode: spec.keyCode || 0,\n")
+                append("              which: spec.keyCode || 0,\n")
+                append("              ctrlKey: !!spec.ctrlKey,\n")
+                append("              altKey: !!spec.altKey,\n")
+                append("              shiftKey: !!spec.shiftKey,\n")
+                append("              bubbles: true,\n")
+                append("              cancelable: true\n")
+                append("            };\n")
+                append("            el.dispatchEvent(new KeyboardEvent('keydown', opts));\n")
+                append("            el.dispatchEvent(new KeyboardEvent('keyup', opts));\n")
+                append("            return true;\n")
+                append("          } catch (_) {\n")
+                append("            return false;\n")
+                append("          }\n")
+                append("        };\n")
                 append("      })();\n")
                 append("      let drawerTouchTarget = null;\n")
                 append("      function cancelPendingTouchHold(target) {\n")
@@ -3388,7 +3514,6 @@ class JetskiBundleLoader {
                 append("      let lastSyncedDark = null;\n")
                 append("      function syncMobileUiState() {\n")
                 append("        checkPendingAuthReturn();\n")
-                append("        window.__agyApplyLayoutEmulation?.(window.__agyLayoutEmulation);\n")
                 append("        if (document.body) {\n")
                 append("          const isDark = document.body.classList.contains('dark');\n")
                 append("          if (isDark !== lastSyncedDark) {\n")
@@ -3567,10 +3692,11 @@ class JetskiBundleLoader {
                 append("          settingsBtn.insertAdjacentElement('afterend', hostBtn);\n")
                 append("        } catch (e) {}\n")
                 append("      }\n")
-                append("      let uiSyncRaf = 0;\n")
-                append("      const scheduleMobileUiSync = () => {\n")
-                append("        if (uiSyncRaf || isDraggingDrawer || isSidebarAnimating) return;\n")
-                append("        uiSyncRaf = requestAnimationFrame(() => { uiSyncRaf = 0; syncMobileUiState(); });\n")
+                append("      let uiSyncTimer = 0;\n")
+                append("      const scheduleMobileUiSync = (mutations) => {\n")
+                append("        if (uiSyncTimer || isDraggingDrawer || isSidebarAnimating) return;\n")
+                append("        if (mutations && mutations.length && mutations.every((m) => ((m.target && m.target.closest ? m.target : m.target?.parentElement)?.closest?.('.xterm, .xterm-helpers')))) return;\n")
+                append("        uiSyncTimer = setTimeout(() => { uiSyncTimer = 0; syncMobileUiState(); }, 90);\n")
                 append("      };\n")
                 append("      const uiObs = new MutationObserver(scheduleMobileUiSync);\n")
                 append("      if (document.body) uiObs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });\n")
@@ -4443,9 +4569,10 @@ class JetskiBundleLoader {
                 append("      };\n")
                 append("      if (typeof MutationObserver !== 'undefined') {\n")
                 append("        let m3SyncTimer = 0;\n")
-                append("        new MutationObserver(() => {\n")
+                append("        new MutationObserver((mutations) => {\n")
                 append("          if (m3SyncTimer) return;\n")
-                append("          m3SyncTimer = setTimeout(() => { m3SyncTimer = 0; ensureAppearanceM3Toggle(); }, 120);\n")
+                append("          if (mutations && mutations.length && mutations.every((m) => ((m.target && m.target.closest ? m.target : m.target?.parentElement)?.closest?.('.xterm, .xterm-helpers')))) return;\n")
+                append("          m3SyncTimer = setTimeout(() => { m3SyncTimer = 0; ensureAppearanceM3Toggle(); }, 180);\n")
                 append("        }).observe(document.documentElement, { childList: true, subtree: true });\n")
                 append("      }\n")
                 append("      setTimeout(ensureAppearanceM3Toggle, 600);\n")

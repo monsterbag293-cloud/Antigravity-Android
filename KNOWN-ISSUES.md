@@ -19,6 +19,11 @@
 - **Cause:** Mobile drawer viewport/header layout reflow while the sidebar overlay is open.
 - **Status:** Known visual quirk (tracked for a future UI polish update); functionality is unaffected once the sidebar closes.
 
+## Workspace Picker Shows `"This Computer"` Instead of `"This Device"`
+- **Symptom:** The execution environment selector in the composer displays `"This Computer"` instead of `"This Device"`.
+- **Cause:** Upstream Jetski UI bundle text overrides do not catch every runtime chunk/render path across upstream versions (such as `2.41.1`).
+- **Status:** Cosmetic label quirk only; selecting `"This Computer"` still runs locally on your Android device via PRoot.
+
 ## Fixed in `v1.4.0`
 - **Large Chat `OutOfMemoryError` (Issue #8):** Fixed by 64 KB chunked `.pb`/`.db` scanning, `conversation_summaries.db` caching, and WebView `onTrimMemory` cleanup.
 - **Non-Cloud Conversation Terminal Not Opening:** Fixed symlinked `workspaces/` vs `storage/` `workspaceUri` mismatch in `CreateTerminal` and `ListTerminals` responses.

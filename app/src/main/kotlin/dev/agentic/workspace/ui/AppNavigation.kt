@@ -1074,6 +1074,48 @@ fun AppNavigationScaffold(
                                     }
                                 }
                             },
+                            onInstallStableClick = {
+                                showHostSettingsDialog = false
+                                updatePromptDismissed = false
+                                appUpdateError = null
+                                coroutineScope.launch {
+                                    val found = AppReleaseUpdater.checkForUpdate(
+                                        context = context,
+                                        channel = ReleaseChannel.STABLE,
+                                        overrideCurrentVersion = "0.0.0",
+                                        ignoreSkipped = true
+                                    )
+                                    if (found != null) {
+                                        availableAppUpdate = found
+                                    } else {
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            "No published GitHub Stable release with an APK found.",
+                                            android.widget.Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                }
+                            },
+                            onExportDiagnosticsZip = {
+                                coroutineScope.launch {
+                                    val res = dev.agentic.workspace.DiagnosticsShareHelper.createAndShareDiagnosticsZip(
+                                        context = context,
+                                        installedBackendVersion = effectiveInstalledVersion,
+                                        targetUpstreamVersion = BackendProvisioningManager.TARGET_UPSTREAM_VERSION,
+                                        releaseChannel = releaseChannel,
+                                        useQemuArmv80 = qemuCompatEnabled,
+                                        prootStdout = backendLifecycleManager?.getLatestCapturedStdout().orEmpty(),
+                                        prootStderr = backendLifecycleManager?.getLatestCapturedStderr().orEmpty()
+                                    )
+                                    res.onFailure { err ->
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            "Diagnostics export failed: ${err.message}",
+                                            android.widget.Toast.LENGTH_LONG
+                                        ).show()
+                                    }
+                                }
+                            },
                             onPinLogoWidgetClick = {
                                 val requested = dev.agentic.workspace.widget.AntigravityShortcutHelper.requestPinRealLogoShortcut(context)
                                 if (!requested) {

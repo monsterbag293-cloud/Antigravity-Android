@@ -159,7 +159,9 @@ fun SettingsScreen(
     releaseChannel: String = "stable",
     onReleaseChannelChange: ((String) -> Unit)? = null,
     onCheckForUpdatesClick: (() -> Unit)? = null,
+    onInstallStableClick: (() -> Unit)? = null,
     onPreviewAppUpdateDialog: (() -> Unit)? = null,
+    onExportDiagnosticsZip: (() -> Unit)? = null,
     onPinLogoWidgetClick: (() -> Unit)? = null,
     initialHubHost: String = "10.0.2.2",
     initialHubPort: String = "57734",
@@ -498,6 +500,20 @@ fun SettingsScreen(
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text("Start Backend", fontFamily = googleSans)
                                 }
+                            }
+                        }
+
+                        if (onExportDiagnosticsZip != null) {
+                            SettingsSecondaryButton(
+                                onClick = { onExportDiagnosticsZip.invoke() },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "Export Logs & Diagnostics (.zip)",
+                                    fontFamily = googleSans,
+                                    color = AgAccentBlue,
+                                    fontSize = 12.sp
+                                )
                             }
                         }
 
@@ -999,6 +1015,19 @@ fun SettingsScreen(
                                 ) {
                                     Text(
                                         text = "Check for App Updates (${releaseChannel.replaceFirstChar { it.uppercase() }})",
+                                        fontFamily = googleSans,
+                                        color = AgForeground,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+                            if (onInstallStableClick != null && releaseChannel.equals("nightly", ignoreCase = true)) {
+                                SettingsSecondaryButton(
+                                    onClick = { onInstallStableClick.invoke() },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = "Switch to / Install Latest Stable",
                                         fontFamily = googleSans,
                                         color = AgForeground,
                                         fontSize = 12.sp
@@ -1855,6 +1884,21 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = googleSans),
                                 color = AgSuccess
                             )
+                        }
+                        if (onExportDiagnosticsZip != null) {
+                            SettingsSecondaryButton(
+                                onClick = { onExportDiagnosticsZip.invoke() },
+                                borderColor = AgAccentBlue.copy(alpha = 0.55f),
+                                contentColor = AgAccentBlue,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "Export Diagnostics (.zip) for Bug Reports",
+                                    fontFamily = googleSans,
+                                    color = AgAccentBlue,
+                                    fontSize = 12.sp
+                                )
+                            }
                         }
                         if (showLogs) {
                             Row(

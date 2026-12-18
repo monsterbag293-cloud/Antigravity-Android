@@ -337,7 +337,13 @@ object AppReleaseUpdater {
                     setDataAndType(apkUri, "application/vnd.android.package-archive")
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
-                context.startActivity(intent)
+                try {
+                    context.startActivity(intent)
+                } catch (e: Exception) {
+                    throw IllegalStateException(
+                        "Android blocked opening the installer (${e.message}). You can install via ADB or enable unverified sideloading."
+                    )
+                }
             }
         }
     }

@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import zlib from 'node:zlib';
 
 const BOT_MARKER = '<!-- antigravity-bot:triage -->';
 const WARN_MARKER = '<!-- antigravity-bot:spam-warning -->';
@@ -76,6 +77,66 @@ function hasLogsOrAttachments(text) {
     /gist\.github\.com/i.test(text) ||
     /(OutOfMemoryError|Exception|FATAL|SIGILL|SIGSEGV|at dev\.agentic\.|logcat)/i.test(text)
   );
+}
+
+function parseZipTextEntries(buf) {
+  // Locate End of Central Directory (0x06054b50)
+  let eocd = -1;
+  for (let i = Math.max(0, buf.length - 65557); i <= buf.length - 22; i++) {
+    if (buf.readUInt32LE(i) === 0x06054b50) eocd = i;
+  }
+  if (eocd < 0) return [];
+  const totalEntries = buf.readUInt16LE(eocd + 10);
+  let offset = buf.readUInt32LE(eocd + 16);
+  const out = [];
+  for (let n = 0; n < totalEntries && offset + 46 <= buf.length; n++) {
+    if (buf.readUInt32LE(offset) !== 0x02014b50) break;
+    const method = buf.readUInt16LE(offset + 10);
+    const compSize = buf.readUInt32LE(offset + 20);
+    const nameLen = buf.readUInt16LE(offset + 28);
+    const extraLen = buf.readUInt16LE(offset + 30);
+    const commentLen = buf.readUInt16LE(offset + 32);
+    const localHdrOff = buf.readUInt32LE(offset + 42);
+    const name = buf.subarray(offset + 46, offset + 46 + nameLen).toString('utf8');
+    offset += 46 + nameLen + extraLen + commentLen;
+    if (!/\.(txt|log|json|md)$/i.test(name) || compSize === 0 || compSize > 2 * 1024 * 1024) continue;
+    if (localHdrOff + 30 > buf.length || buf.readUInt32LE(localHdrOff) !== 0x04034b50) continue;
+    const lNameLen = buf.readUInt16LE(localHdrOff + 26);
+    const lExtraLen = buf.readUInt16LE(localHdrOff + 28);
+    const dataStart = localHdrOff + 30 + lNameLen + lExtraLen;
+    const slice = buf.subarray(dataStart, dataStart + compSize);
+    let text = '';
+    if (method === 0) text = slice.toString('utf8');
+    else if (method === 8) text = zlib.inflateRawSync(slice).toString('utf8');
+    if (text) out.push({ name, text });
+  }
+  return out;
+}
+
+async function fetchAttachedDiagnostics(text) {
+  if (!text) return '';
+  const urls = [...new Set(text.match(/https:\/\/github\.com\/user-attachments\/files\/[^\s)"'>]+|https:\/\/gist\.github\.com\/[^\s)"'>]+/gi) || [])].slice(0, 3);
+  if (urls.length === 0) return '';
+  const parts = [];
+  for (const rawUrl of urls) {
+    try {
+      const res = await fetch(rawUrl, {
+        headers: process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {},
+      });
+      if (!res.ok) continue;
+      const ab = await res.arrayBuffer();
+      if (ab.byteLength === 0 || ab.byteLength > 5 * 1024 * 1024) continue;
+      const buf = Buffer.from(ab);
+      if (buf.length >= 4 && buf.readUInt32LE(0) === 0x04034b50) {
+        for (const entry of parseZipTextEntries(buf)) {
+          parts.push(`--- ZIP:${entry.name} ---\n${entry.text.slice(-3000)}`);
+        }
+      } else if (/\.txt$|\.log$|gist\.github\.com/i.test(rawUrl)) {
+        parts.push(`--- Attachment:${rawUrl.split('/').pop()} ---\n${buf.toString('utf8').slice(-3500)}`);
+      }
+    } catch {}
+  }
+  return parts.join('\n\n').slice(0, 9000);
 }
 
 function keywordFallbackLabels(title, body) {
@@ -205,6 +266,8 @@ async function main() {
     return;
   }
 
+  const attachedLogsExcerpt = await fetchAttachedDiagnostics(allText);
+
   const knownIssues = fs.existsSync('KNOWN-ISSUES.md') ? fs.readFileSync('KNOWN-ISSUES.md', 'utf8') : '';
   const recentIssues = await gh('/issues?state=all&per_page=50&sort=updated');
   const recentSummary = recentIssues
@@ -237,7 +300,7 @@ Body:
 ${(issue.body || '').slice(0, 6000)}
 
 Recent comments:
-${comments.slice(-5).map((c) => `@${c.user?.login}: ${(c.body || '').slice(0, 1000)}`).join('\n\n')}`;
+${comments.slice(-5).map((c) => `@${c.user?.login}: ${(c.body || '').slice(0, 1000)}`).join('\n\n')}${attachedLogsExcerpt ? `\n\nAttached logs/diagnostics:\n${attachedLogsExcerpt}` : ''}`;
 
   const decisionAnswers = await callDecisions(sharedContext, {
     category: {
@@ -342,7 +405,7 @@ Return JSON with:
 {
   "category": "bug" | "needs_info" | "duplicate" | "known_issue" | "fixed" | "feature_request" | "question",
   "labels": string[], // ONLY from: ${[...ALLOWED_LABELS].join(', ')}
-  "reply": string // concise, helpful markdown reply (<= 160 words). Review the issue regardless of whether logs or screenshots are attached. If known_issue or fixed, give the exact workaround or version. Only ask for a screenshot, APK version, or clearer reproduction steps if needs_more_info is true (never ask regular users for adb logcat). Do NOT invent code or promises.
+  "reply": string // concise, helpful markdown reply (<= 160 words). Review the issue regardless of whether logs or screenshots are attached. If attachedLogsExcerpt is present, analyze the actual stack trace/device/patch report/PRoot errors inside it. If known_issue or fixed, give the exact workaround or version. If it is a crash/bug without logs and more info would help (or needs_more_info is true), politely ask them to share a screenshot or export logs via Host Settings -> Export Logs & Diagnostics (.zip) (v1.5.0/Nightly). Do NOT invent code or promises.
 }`;
 
   const result = await callGemini(prompt);

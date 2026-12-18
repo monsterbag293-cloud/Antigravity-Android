@@ -35,14 +35,16 @@
 
 ## Phase 3: High-Impact Mobile Features
 
-- [ ] **One-Tap Log & Diagnostics `.zip` Exporter:** Export sanitized app, WebView, PRoot `language_server`, RAM, and device/QEMU info into a shareable `.zip` for GitHub issues (once shipped, require attached logs in `Antigravity Bot` before full triage).
-- [ ] **Mobile Terminal Quick-Key Bar:** Compact toolbar above the keyboard (`Esc`, `Tab`, `Ctrl+C`, `↑`, `↓`, `/`, `|`) for fast terminal control on mobile.
-- [ ] **Rich Nightly Updater:** Show commit changelog summaries in the update prompt and add one-tap **Switch to Stable / Reinstall Stable** recovery in Host Settings.
+- [x] **One-Tap Log & Diagnostics `.zip` Exporter:** Export sanitized app, WebView, PRoot `language_server`, RAM, and device/QEMU info into a shareable `.zip` for GitHub issues (once shipped, require attached logs in `Antigravity Bot` before full triage).
+- [x] **Mobile Terminal Quick-Key Bar:** Compact toolbar above the keyboard (`Esc`, `Tab`, `Ctrl+C`, `↑`, `↓`, `/`, `|`) for fast terminal control on mobile.
+- [x] **Rich Nightly Updater:** Show commit changelog summaries in the update prompt and add one-tap **Switch to Stable / Reinstall Stable** recovery in Host Settings.
 
 ---
 
 ## Phase 4: Multi-Device Verification & `v1.5.0` Release
 
+- [ ] Update launcher `app_name` in `app/src/main/res/values/strings.xml` and `app/src/nightly/res/values/strings.xml` to `Antigravity (Unofficial)` / `Antigravity Nightly (Unofficial)` so unofficial status is clear at a glance.
 - [ ] Bump `app/build.gradle.kts` to `versionCode = 8` / `versionName = "1.5.0"`.
 - [ ] Verify on **Pixel 10a** and **Galaxy Tab A8 (`SM-X200`)**.
 - [ ] Prepare `Updates/RELEASE_v1.5.0.md` and tag `v1.5.0` for signed CI release.
+- [ ] *(After `v1.5.0` Stable ships)* Update `.github/ISSUE_TEMPLATE/bug_report.yml` to include a Diagnostics `.zip` attachment field.

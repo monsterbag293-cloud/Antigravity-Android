@@ -176,9 +176,9 @@ jobs:
         with:
           tag_name: nightly
           target_commitish: ${{ github.sha }}
-          name: "Antigravity Nightly (${{ steps.artifact.outputs.short_sha }})"
+          name: "Antigravity Android Nightly (Unofficial) (${{ steps.artifact.outputs.short_sha }})"
           body: |
-            Automated nightly build from `${GITHUB_SHA}` (`${{ steps.artifact.outputs.short_sha }}`).
+            Unofficial automated Nightly Android build from `${GITHUB_SHA}` (`${{ steps.artifact.outputs.short_sha }}`). Not affiliated with Google.
             **SHA-256:** `${{ steps.artifact.outputs.sha256 }}`
 
             ### Recent Changes

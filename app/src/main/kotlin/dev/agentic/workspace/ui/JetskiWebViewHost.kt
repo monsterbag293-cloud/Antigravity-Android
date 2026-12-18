@@ -38,6 +38,12 @@ import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +52,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -54,6 +61,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -77,7 +85,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -235,6 +245,7 @@ fun JetskiWebViewHost(
     var isAppInForeground by remember { mutableStateOf(true) }
     var isWebOverlayMenuActive by remember { mutableStateOf(false) }
     val isTerminalFocused = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    var isTerminalFocusedState by remember { mutableStateOf(false) }
     var activeAgentCount by remember { mutableStateOf(0) }
     val lastFinishedNotifByCascade = remember { java.util.concurrent.ConcurrentHashMap<String, Long>() }
 
@@ -1045,8 +1056,9 @@ fun JetskiWebViewHost(
                     @JavascriptInterface
                     fun setTerminalFocused(focused: Boolean) {
                         val prev = isTerminalFocused.getAndSet(focused)
-                        if (prev != focused) {
-                            mainHandler.post {
+                        mainHandler.post {
+                            isTerminalFocusedState = focused
+                            if (prev != focused) {
                                 val imm = context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
                                     as? android.view.inputmethod.InputMethodManager
                                 imm?.restartInput(this@apply)
@@ -1514,6 +1526,7 @@ fun JetskiWebViewHost(
                 super.onPageStarted(view, url, favicon)
                 isPageLoading = true
                 isTerminalFocused.set(false)
+                isTerminalFocusedState = false
                 if (!url.isNullOrBlank() && !url.startsWith("about:")) {
                     contentMounted = false
                 }
@@ -1817,20 +1830,57 @@ fun JetskiWebViewHost(
         statusTopPx / density.density
     }
 
-    // Live vertical pixel-checker strip states (180x1 top & bottom strips sampled via PixelCopy at WebView FPS)
+    var terminalQuickBarHeightPx by remember { mutableIntStateOf(0) }
+    val showTerminalQuickKeyBar = isTerminalFocusedState && isHubReady && !isPageLoading && !isWebOverlayMenuActive
+    val totalTerminalBottomDp = if (showTerminalQuickKeyBar) {
+        val barHeightDp = if (terminalQuickBarHeightPx > 0) terminalQuickBarHeightPx / density.density else 42f
+        val baseBottomDp = if (imeBottomPx > navBottomPx) imeBottomPx / density.density else activeWebNavBottomDp
+        baseBottomDp + 8f + barHeightDp + 6f
+    } else {
+        0f
+    }
+    val latestStatusTopPx = androidx.compose.runtime.rememberUpdatedState(statusTopPx)
+    val latestNavBottomPx = androidx.compose.runtime.rememberUpdatedState(navBottomPx)
+    val latestImeBottomPx = androidx.compose.runtime.rememberUpdatedState(imeBottomPx)
+    val latestOverlayMenuActive = androidx.compose.runtime.rememberUpdatedState(isWebOverlayMenuActive)
+    val latestTerminalFocused = androidx.compose.runtime.rememberUpdatedState(isTerminalFocusedState)
+    val latestTotalTerminalBottomDp = androidx.compose.runtime.rememberUpdatedState(totalTerminalBottomDp)
+    val latestNavBottomDp = androidx.compose.runtime.rememberUpdatedState(activeWebNavBottomDp)
+
+    // Live vertical pixel-checker strip states (180x1 top & bottom strips sampled via PixelCopy without redraw loops)
     var topEdgeStrip by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     var bottomEdgeStrip by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     val stripesEnabled = isHubReady && !isPageLoading && contentMounted && (statusTopPx > 0 || navBottomPx > 0)
+    var pixelSampleRequestNonce by remember { mutableIntStateOf(0) }
+    var pixelSampleTrigger by remember { mutableStateOf<(() -> Unit)?>(null) }
 
-    androidx.compose.runtime.DisposableEffect(webView, stripesEnabled, statusTopPx, navBottomPx, imeBottomPx, isWebOverlayMenuActive) {
+    androidx.compose.runtime.LaunchedEffect(
+        stripesEnabled,
+        isDarkTheme,
+        isDynamicThemeActive,
+        isWebOverlayMenuActive,
+        isTerminalFocusedState,
+        imeBottomPx <= navBottomPx
+    ) {
+        if (stripesEnabled) {
+            kotlinx.coroutines.delay(180)
+            pixelSampleRequestNonce++
+            pixelSampleTrigger?.invoke()
+        }
+    }
+
+    androidx.compose.runtime.DisposableEffect(webView, stripesEnabled) {
         val hostActivity = context as? android.app.Activity
         val window = hostActivity?.window
         if (!stripesEnabled || window == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            pixelSampleTrigger = null
             if (!stripesEnabled) {
                 topEdgeStrip = null
                 bottomEdgeStrip = null
             }
-            onDispose {}
+            onDispose {
+                pixelSampleTrigger = null
+            }
         } else {
             val stripWidth = 180
             val copyHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -1839,80 +1889,106 @@ fun JetskiWebViewHost(
             var inFlight = false
             var pendingSample = false
             var lastSampleMs = 0L
+            val lastTopPixels = IntArray(stripWidth)
+            val tmpTopPixels = IntArray(stripWidth)
+            var hasTopPixels = false
+            val lastBottomPixels = IntArray(stripWidth)
+            val tmpBottomPixels = IntArray(stripWidth)
+            var hasBottomPixels = false
 
             fun scheduleSample() {
                 if (disposed) return
+                val curStatusTop = latestStatusTopPx.value
+                val curNavBottom = latestNavBottomPx.value
+                val curImeBottom = latestImeBottomPx.value
+                val curOverlay = latestOverlayMenuActive.value
+                val curTermFocused = latestTerminalFocused.value
+                if (curTermFocused && curImeBottom > curNavBottom && hasTopPixels) return
                 if (inFlight) {
                     pendingSample = true
                     return
                 }
                 val now = android.os.SystemClock.uptimeMillis()
                 val elapsed = now - lastSampleMs
-                if (elapsed < 16L) {
+                if (elapsed < 180L) {
                     if (!pendingSample) {
                         pendingSample = true
                         copyHandler.postDelayed({
                             pendingSample = false
                             scheduleSample()
-                        }, 16L - elapsed)
+                        }, 180L - elapsed)
                     }
                     return
                 }
                 val w = webView.width
                 val h = webView.height
-                if (w < 16 || h <= statusTopPx + navBottomPx + 8 || !webView.isAttachedToWindow) return
+                if (w < 16 || h <= curStatusTop + curNavBottom + 8 || !webView.isAttachedToWindow) return
 
                 webView.getLocationInWindow(loc)
                 val winLeft = loc[0]
                 val winTop = loc[1]
-                val needTop = statusTopPx > 0
-                val needBottom = navBottomPx > 0 && imeBottomPx <= navBottomPx && !isWebOverlayMenuActive
+                val needTop = curStatusTop > 0
+                val needBottom = curNavBottom > 0 && curImeBottom <= curNavBottom && !curOverlay
                 if (!needTop && !needBottom) return
 
                 inFlight = true
                 lastSampleMs = now
 
+                fun finishCycle() {
+                    inFlight = false
+                    if (!disposed && pendingSample) {
+                        pendingSample = false
+                        copyHandler.postDelayed(::scheduleSample, 180L)
+                    }
+                }
+
                 fun sampleBottomIfNeeded() {
                     if (disposed || !needBottom) {
-                        inFlight = false
-                        if (pendingSample) {
-                            pendingSample = false
-                            scheduleSample()
-                        }
+                        finishCycle()
                         return
                     }
                     val insetPadBottom = (2f * density.density).toInt().coerceAtLeast(2)
-                    val bottomSampleY = (winTop + h - navBottomPx - insetPadBottom).coerceIn(winTop + 1, winTop + h - 2)
+                    val bottomSampleY = (winTop + h - curNavBottom - insetPadBottom).coerceIn(winTop + 1, winTop + h - 2)
                     val bottomRect = android.graphics.Rect(winLeft, bottomSampleY, winLeft + w, bottomSampleY + 1)
                     val bmpBottom = Bitmap.createBitmap(stripWidth, 1, Bitmap.Config.ARGB_8888)
                     try {
                         android.view.PixelCopy.request(window, bottomRect, bmpBottom, { copyResult ->
                             if (!disposed && copyResult == android.view.PixelCopy.SUCCESS) {
-                                bottomEdgeStrip = bmpBottom.asImageBitmap()
+                                bmpBottom.getPixels(tmpBottomPixels, 0, stripWidth, 0, 0, stripWidth, 1)
+                                if (!hasBottomPixels || !tmpBottomPixels.contentEquals(lastBottomPixels)) {
+                                    tmpBottomPixels.copyInto(lastBottomPixels)
+                                    hasBottomPixels = true
+                                    bottomEdgeStrip = bmpBottom.asImageBitmap()
+                                } else {
+                                    bmpBottom.recycle()
+                                }
                             } else {
                                 bmpBottom.recycle()
                             }
-                            inFlight = false
-                            if (!disposed && pendingSample) {
-                                pendingSample = false
-                                copyHandler.post(::scheduleSample)
-                            }
+                            finishCycle()
                         }, copyHandler)
                     } catch (_: Exception) {
                         bmpBottom.recycle()
-                        inFlight = false
+                        finishCycle()
                     }
                 }
 
                 if (needTop) {
                     val insetPadTop = (6f * density.density).toInt().coerceAtLeast(4)
-                    val topSampleY = (winTop + statusTopPx + insetPadTop).coerceIn(winTop + 1, winTop + h - 2)
+                    val topSampleY = (winTop + curStatusTop + insetPadTop).coerceIn(winTop + 1, winTop + h - 2)
                     val topRect = android.graphics.Rect(winLeft, topSampleY, winLeft + w, topSampleY + 1)
                     val bmpTop = Bitmap.createBitmap(stripWidth, 1, Bitmap.Config.ARGB_8888)
                     try {
                         android.view.PixelCopy.request(window, topRect, bmpTop, { copyResult ->
                             if (!disposed && copyResult == android.view.PixelCopy.SUCCESS) {
-                                topEdgeStrip = bmpTop.asImageBitmap()
+                                bmpTop.getPixels(tmpTopPixels, 0, stripWidth, 0, 0, stripWidth, 1)
+                                if (!hasTopPixels || !tmpTopPixels.contentEquals(lastTopPixels)) {
+                                    tmpTopPixels.copyInto(lastTopPixels)
+                                    hasTopPixels = true
+                                    topEdgeStrip = bmpTop.asImageBitmap()
+                                } else {
+                                    bmpTop.recycle()
+                                }
                             } else {
                                 bmpTop.recycle()
                             }
@@ -1927,36 +2003,34 @@ fun JetskiWebViewHost(
                 }
             }
 
-            val drawListener = android.view.ViewTreeObserver.OnDrawListener {
-                if (!disposed) {
-                    pendingSample = true
-                    webView.postOnAnimation {
-                        if (!disposed && !inFlight) {
-                            pendingSample = false
-                            scheduleSample()
-                        }
-                    }
-                }
+            // Sample on actual WebView scroll changes instead of DecorView OnDrawListener (which self-triggers on Canvas updates)
+            val scrollListener = android.view.View.OnScrollChangeListener { _, _, _, _, _ ->
+                if (!disposed) scheduleSample()
             }
-            webView.viewTreeObserver.addOnDrawListener(drawListener)
+            webView.setOnScrollChangeListener(scrollListener)
+            val touchSampleTag = Runnable { if (!disposed) scheduleSample() }
+            pixelSampleTrigger = { if (!disposed) webView.post(touchSampleTag) }
             webView.post { scheduleSample() }
             val periodicRefresh = object : Runnable {
                 override fun run() {
                     if (disposed) return
-                    scheduleSample()
-                    copyHandler.postDelayed(this, 180L)
+                    val typingOrTerminalActive = latestTerminalFocused.value ||
+                        latestImeBottomPx.value > latestNavBottomPx.value ||
+                        isImeAnimating
+                    if (!typingOrTerminalActive) {
+                        scheduleSample()
+                    }
+                    copyHandler.postDelayed(this, 1000L)
                 }
             }
-            copyHandler.postDelayed(periodicRefresh, 120L)
+            copyHandler.postDelayed(periodicRefresh, 350L)
 
             onDispose {
                 disposed = true
+                pixelSampleTrigger = null
+                copyHandler.removeCallbacks(touchSampleTag)
                 copyHandler.removeCallbacksAndMessages(null)
-                runCatching {
-                    if (webView.viewTreeObserver.isAlive) {
-                        webView.viewTreeObserver.removeOnDrawListener(drawListener)
-                    }
-                }
+                runCatching { webView.setOnScrollChangeListener(null) }
             }
         }
     }
@@ -2000,7 +2074,10 @@ fun JetskiWebViewHost(
                     val imePx = rootInsets?.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime())?.bottom ?: 0
                     val navPx = rootInsets?.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
                     val dp = ((imePx - navPx).coerceAtLeast(0)) / density.density
-                    webView.evaluateJavascript("window.__agyOnImeSettled?.($dp);", null)
+                    webView.evaluateJavascript(
+                        "window.__agyOnImeSettled?.($dp, ${latestTotalTerminalBottomDp.value}, ${latestNavBottomDp.value});",
+                        null
+                    )
                 }
             }
         }
@@ -2010,9 +2087,12 @@ fun JetskiWebViewHost(
         }
     }
 
-    androidx.compose.runtime.LaunchedEffect(imeOnlyBottomDp, isImeAnimating, webView) {
+    androidx.compose.runtime.LaunchedEffect(imeOnlyBottomDp, totalTerminalBottomDp, activeWebNavBottomDp, isImeAnimating, webView) {
         if (!isImeAnimating) {
-            webView.evaluateJavascript("window.__agyOnImeSettled?.(${imeOnlyBottomDp.value});", null)
+            webView.evaluateJavascript(
+                "window.__agyOnImeSettled?.(${imeOnlyBottomDp.value}, $totalTerminalBottomDp, $activeWebNavBottomDp);",
+                null
+            )
         }
     }
 
@@ -2159,6 +2239,32 @@ fun JetskiWebViewHost(
                             .background(Color.White.copy(alpha = 0.08f))
                     )
                 }
+            }
+
+            if (showTerminalQuickKeyBar) {
+                TerminalQuickKeyBar(
+                    isDarkTheme = isDarkTheme,
+                    onSendKey = { spec ->
+                        dispatchTerminalQuickKey(webView, spec)
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .focusProperties { canFocus = false }
+                        .padding(
+                            start = 10.dp,
+                            end = 10.dp,
+                            bottom = if (imeBottomPx > navBottomPx) {
+                                with(density) { imeBottomPx.toDp() } + 8.dp
+                            } else {
+                                activeWebNavBottomDp.dp + 8.dp
+                            }
+                        )
+                        .onSizeChanged { size ->
+                            if (size.height > 0 && size.height != terminalQuickBarHeightPx) {
+                                terminalQuickBarHeightPx = size.height
+                            }
+                        }
+                )
             }
 
             if (layoutEmulation == "Foldable") {
@@ -2620,6 +2726,104 @@ private fun enqueueHttpDownloadToDevice(
         Log.w("JetskiWebViewHost", "DownloadManager failed for $url (${e.message}); falling back to external opener")
         mainHandler.post {
             onFallbackExternal(url)
+        }
+    }
+}
+
+private data class TerminalQuickKeySpec(
+    val label: String,
+    val jsKey: String = "",
+    val jsCode: String = "",
+    val jsKeyCode: Int = 0,
+    val ctrlKey: Boolean = false,
+    val text: String? = null
+)
+
+private val TERMINAL_QUICK_KEYS = listOf(
+    TerminalQuickKeySpec("Esc", jsKey = "Escape", jsCode = "Escape", jsKeyCode = 27),
+    TerminalQuickKeySpec("Tab", jsKey = "Tab", jsCode = "Tab", jsKeyCode = 9),
+    TerminalQuickKeySpec("Ctrl+C", jsKey = "c", jsCode = "KeyC", jsKeyCode = 67, ctrlKey = true),
+    TerminalQuickKeySpec("Ctrl+D", jsKey = "d", jsCode = "KeyD", jsKeyCode = 68, ctrlKey = true),
+    TerminalQuickKeySpec("\u2191", jsKey = "ArrowUp", jsCode = "ArrowUp", jsKeyCode = 38),
+    TerminalQuickKeySpec("\u2193", jsKey = "ArrowDown", jsCode = "ArrowDown", jsKeyCode = 40),
+    TerminalQuickKeySpec("\u2190", jsKey = "ArrowLeft", jsCode = "ArrowLeft", jsKeyCode = 37),
+    TerminalQuickKeySpec("\u2192", jsKey = "ArrowRight", jsCode = "ArrowRight", jsKeyCode = 39),
+    TerminalQuickKeySpec("/", text = "/"),
+    TerminalQuickKeySpec("|", text = "|"),
+    TerminalQuickKeySpec("-", text = "-"),
+    TerminalQuickKeySpec("~", text = "~")
+)
+
+private fun dispatchTerminalQuickKey(
+    webView: WebView,
+    spec: TerminalQuickKeySpec
+) {
+    val payload = JSONObject().apply {
+        if (!spec.text.isNullOrEmpty()) {
+            put("text", spec.text)
+        } else {
+            put("key", spec.jsKey)
+            put("code", spec.jsCode)
+            put("keyCode", spec.jsKeyCode)
+            put("ctrlKey", spec.ctrlKey)
+        }
+    }
+    webView.evaluateJavascript("window.__agySendTerminalKey?.($payload);", null)
+}
+
+@Composable
+private fun TerminalQuickKeyBar(
+    isDarkTheme: Boolean,
+    onSendKey: (TerminalQuickKeySpec) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val surfaceColor = if (isDarkTheme) Color(0xFF1A1B22).copy(alpha = 0.94f) else Color(0xFFF3F4F6).copy(alpha = 0.96f)
+    val chipColor = if (isDarkTheme) Color(0xFF282A35) else Color(0xFFFFFFFF)
+    val borderColor = if (isDarkTheme) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.12f)
+    val textColor = if (isDarkTheme) Color(0xFFF1F3F4) else Color(0xFF111827)
+
+    Box(
+        modifier = modifier
+            .focusProperties { canFocus = false }
+            .clip(RoundedCornerShape(14.dp))
+            .background(surfaceColor)
+            .border(1.dp, borderColor, RoundedCornerShape(14.dp))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            )
+    ) {
+        Row(
+            modifier = Modifier
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 6.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TERMINAL_QUICK_KEYS.forEach { spec ->
+                Box(
+                    modifier = Modifier
+                        .focusProperties { canFocus = false }
+                        .defaultMinSize(minWidth = 34.dp, minHeight = 34.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(chipColor)
+                        .border(1.dp, borderColor, RoundedCornerShape(8.dp))
+                        .clickable {
+                            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                            onSendKey(spec)
+                        }
+                        .padding(horizontal = 9.dp, vertical = 7.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = spec.label,
+                        color = textColor,
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            }
         }
     }
 }
