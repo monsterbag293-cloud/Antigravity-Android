@@ -17,6 +17,7 @@ const LABEL_COLORS = {
   'area:auth-plugins': '5319E7',
   'area:theme-ui': 'E99695',
   'area:updater': '0075CA',
+  'area:remote-control': '0E8A8A',
   'area:performance': 'D93F0B',
   'device:pixel': '006B75',
   'device:samsung': '0052CC',
@@ -33,6 +34,7 @@ const ALLOWED_LABELS = new Set([
   'area:auth-plugins',
   'area:theme-ui',
   'area:updater',
+  'area:remote-control',
   'area:performance',
   'device:pixel',
   'device:samsung',
@@ -106,8 +108,15 @@ function parseZipTextEntries(buf) {
     const dataStart = localHdrOff + 30 + lNameLen + lExtraLen;
     const slice = buf.subarray(dataStart, dataStart + compSize);
     let text = '';
-    if (method === 0) text = slice.toString('utf8');
-    else if (method === 8) text = zlib.inflateRawSync(slice).toString('utf8');
+    if (method === 0) {
+      text = slice.toString('utf8');
+    } else if (method === 8) {
+      try {
+        text = zlib.inflateRawSync(slice).toString('utf8');
+      } catch {
+        continue;
+      }
+    }
     if (text) out.push({ name, text });
   }
   return out;
@@ -120,9 +129,13 @@ async function fetchAttachedDiagnostics(text) {
   const parts = [];
   for (const rawUrl of urls) {
     try {
-      const res = await fetch(rawUrl, {
-        headers: process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {},
-      });
+      // Public user-attachment URLs redirect to signed storage URLs that can reject extra Authorization headers.
+      let res = await fetch(rawUrl);
+      if (!res.ok && process.env.GITHUB_TOKEN && (res.status === 401 || res.status === 403 || res.status === 404)) {
+        res = await fetch(rawUrl, {
+          headers: { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` },
+        });
+      }
       if (!res.ok) continue;
       const ab = await res.arrayBuffer();
       if (ab.byteLength === 0 || ab.byteLength > 5 * 1024 * 1024) continue;
@@ -139,17 +152,35 @@ async function fetchAttachedDiagnostics(text) {
   return parts.join('\n\n').slice(0, 9000);
 }
 
+function stripMetadataSections(body) {
+  if (!body) return '';
+  // Remove structured issue-form sections whose values shouldn't trigger area keyword labels
+  // (e.g. "App Version: v1.4.0 nightly" must NOT tag area:updater, and "Expected Behavior" shouldn't trigger enhancement).
+  return body
+    .replace(/###\s*(App Version|Device Model|Android Version|Screenshots[^\n]*)\s*\n[\s\S]*?(?=\n###\s|$)/gi, '\n')
+    .replace(/(?:^|\n)(App Version|Device Model|Android Version)\s*\n[^\n]*/gi, '\n');
+}
+
 function keywordFallbackLabels(title, body) {
-  const t = `${title}\n${body}`.toLowerCase();
+  const cleanedBody = stripMetadataSections(body);
+  const t = `${title}\n${cleanedBody}`.toLowerCase();
   const labels = new Set();
-  if (/(gesture|swipe|drawer|sidebar)/.test(t)) labels.add('area:navigation');
-  if (/(terminal|bash|keyboard|ime|shell)/.test(t)) labels.add('area:terminal');
-  if (/(auth|login|oauth|plugin|google drive|gmail)/.test(t)) labels.add('area:auth-plugins');
-  if (/(theme|material|color|colour|splash|loading|icon)/.test(t)) labels.add('area:theme-ui');
-  if (/(update|nightly|sha-256|sha256|install)/.test(t)) labels.add('area:updater');
-  if (/(ram|oom|outofmemory|lag|slow|freeze|crash)/.test(t)) labels.add('area:performance');
-  if (/(\bpixel\b|\btensor\b)/.test(t)) labels.add('device:pixel');
-  if (/(samsung|galaxy|one\s*ui|\bsm-[a-z0-9]+)/.test(t)) labels.add('device:samsung');
+  if (/\b(gesture|swipe|drawer|sidebar|left panel|full\s*screen)\b/.test(t)) labels.add('area:navigation');
+  if (/\b(terminal|bash|keyboard|ime|shell)\b/.test(t)) labels.add('area:terminal');
+  if (/\b(remote\s*control|remote\s*access|desktoprc|webrtc|computer projects|conversation isn't available|conversation in't avaivable)\b/.test(t)) {
+    labels.add('area:remote-control');
+  }
+  if (/\b(auth|login|oauth|plugin|google drive|gmail)\b/.test(t)) labels.add('area:auth-plugins');
+  if (/\b(theme|material|color|colour|splash|loading|icon|tablet layout)\b/.test(t)) labels.add('area:theme-ui');
+  if (/\b(auto[- ]?updater|in[- ]?app updater|update check|sha-256|sha256|apk install|won't install|failed to install|download(?:ing)? update)\b/.test(t)) {
+    labels.add('area:updater');
+  }
+  if (/\b(ram|oom|outofmemory|outofmemoryerror|lag|laggy|slow|freeze|freezes|crash|crashes|crashed)\b/.test(t)) {
+    labels.add('area:performance');
+  }
+  const fullLower = `${title}\n${body}`.toLowerCase();
+  if (/\b(pixel|tensor)\b/.test(fullLower)) labels.add('device:pixel');
+  if (/\b(samsung|galaxy|one\s*ui|sm-[a-z0-9]+)\b/.test(fullLower)) labels.add('device:samsung');
   return [...labels];
 }
 
@@ -187,34 +218,77 @@ function pickChoice(answer) {
   return null;
 }
 
+function parseGeminiJson(raw) {
+  const trimmed = String(raw || '').trim();
+  const unfenced = trimmed.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+  try {
+    return JSON.parse(unfenced);
+  } catch {
+    const start = unfenced.indexOf('{');
+    const end = unfenced.lastIndexOf('}');
+    if (start >= 0 && end > start) {
+      return JSON.parse(unfenced.slice(start, end + 1));
+    }
+    throw new Error(`Unable to parse Gemini JSON output: ${trimmed.slice(0, 240)}`);
+  }
+}
+
 async function callGemini(prompt) {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) return null;
   const models = process.env.GEMINI_MODEL?.trim()
     ? [process.env.GEMINI_MODEL.trim(), 'gemini-3.5-flash-lite', 'gemini-flash-lite-latest']
     : ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest'];
+  let lastErr = null;
   for (const model of [...new Set(models)]) {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        generationConfig: {
-          temperature: 0.2,
-          responseMimeType: 'application/json',
-        },
-      }),
-    });
-    if (res.status === 404) continue;
-    if (!res.ok) {
-      throw new Error(`Gemini API (${model}) failed (${res.status}): ${await res.text()}`);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: prompt }] }],
+            generationConfig: {
+              temperature: 0.2,
+              responseMimeType: 'application/json',
+            },
+          }),
+        });
+        if (res.status === 404) break;
+        if (res.status === 429 || res.status === 500 || res.status === 503) {
+          lastErr = new Error(`Gemini API (${model}) transient error (${res.status}): ${await res.text()}`);
+          console.warn(lastErr.message);
+          if (attempt === 0) {
+            await new Promise((r) => setTimeout(r, 2000));
+            continue;
+          }
+          break;
+        }
+        if (!res.ok) {
+          lastErr = new Error(`Gemini API (${model}) failed (${res.status}): ${await res.text()}`);
+          console.warn(lastErr.message);
+          break;
+        }
+        const data = await res.json();
+        const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (!raw) {
+          lastErr = new Error(`Gemini (${model}) returned empty response`);
+          console.warn(lastErr.message);
+          break;
+        }
+        return parseGeminiJson(raw);
+      } catch (err) {
+        lastErr = err;
+        console.warn(`Gemini (${model}) attempt ${attempt + 1} failed: ${err?.message || err}`);
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 1500));
+          continue;
+        }
+      }
     }
-    const data = await res.json();
-    const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!raw) throw new Error('Gemini returned empty response');
-    return JSON.parse(raw);
   }
+  if (lastErr) console.warn(`All Gemini models failed: ${lastErr.message}`);
   return null;
 }
 
@@ -255,7 +329,7 @@ async function main() {
 
   const allText = [issue.title || '', issue.body || '', ...comments.map((c) => c.body || '')].join('\n');
   const hasLogs = hasLogsOrAttachments(allText);
-  const fallbackLabels = keywordFallbackLabels(issue.title || '', issue.body || '');
+  const fallbackLabels = keywordFallbackLabels(issue.title || '', [issue.body || '', ...comments.filter((c) => c.user?.type !== 'Bot').map((c) => c.body || '')].join('\n'));
 
   if (!process.env.GEMINI_API_KEY?.trim()) {
     console.log('GEMINI_API_KEY not set; applying deterministic keyword labels only.');
@@ -324,7 +398,8 @@ ${comments.slice(-5).map((c) => `@${c.user?.login}: ${(c.body || '').slice(0, 10
         'area:terminal': 'Terminal tab, bash shell, keyboard/IME input, or commands.',
         'area:auth-plugins': 'Google/Git OAuth sign-in, plugins, MCP, or skills.',
         'area:theme-ui': 'Material 3 Dynamic Theme, colors, icons, splash, or layout.',
-        'area:updater': 'In-app Stable/Nightly updater, SHA-256 check, or APK install.',
+        'area:updater': 'In-app Stable/Nightly updater, SHA-256 check, or APK install failure (NOT simply because App Version says nightly).',
+        'area:remote-control': 'Remote Control, DesktopRC, WebRTC mesh, or accessing desktop conversations from Android.',
         'area:performance': 'OutOfMemoryError, RAM usage, lag, freezes, or crashes.',
         none: 'Does not fit a specific area above.',
       },
@@ -404,45 +479,80 @@ ${sharedContext}
 Return JSON with:
 {
   "category": "bug" | "needs_info" | "duplicate" | "known_issue" | "fixed" | "feature_request" | "question",
-  "labels": string[], // ONLY from: ${[...ALLOWED_LABELS].join(', ')}
-  "reply": string // concise, helpful markdown reply (<= 160 words). Review the issue regardless of whether logs or screenshots are attached. If attachedLogsExcerpt is present, analyze the actual stack trace/device/patch report/PRoot errors inside it. If known_issue or fixed, give the exact workaround or version. If it is a crash/bug without logs and more info would help (or needs_more_info is true), politely ask them to share a screenshot or export logs via Host Settings -> Export Logs & Diagnostics (.zip) (v1.5.0/Nightly). Do NOT invent code or promises.
-}`;
+  "labels": string[], // ONLY from: ${[...ALLOWED_LABELS].join(', ')}. Do NOT add "area:updater" just because App Version says "nightly" or mentions installing/updating. Do NOT add "enhancement" on a bug report.
+  "removeLabels": string[], // Optional labels currently on the issue that are inaccurate or no longer needed (e.g. "needs-info" once logs arrive, "area:updater" if unrelated to the updater, "enhancement" on a bug report).
+  "reply": string // concise, helpful markdown reply (<= 180 words). Review the issue regardless of whether logs or screenshots are attached. If attachedLogsExcerpt is present, analyze the actual stack trace/device/backend version/patch report/PRoot/SQLite errors inside it (never re-ask for logs already attached!). If known_issue or fixed, give the exact workaround or version. If it is a crash/bug without logs and more info would help (or needs_more_info is true), politely ask them to share a screenshot or export logs via Host Settings -> Export Logs & Diagnostics (.zip) (v1.5.0/Nightly). Do NOT invent code or promises.
+}
+
+Currently applied labels on #${issueNumber}: ${[...currentLabels].join(', ') || 'none'}`;
 
   const result = await callGemini(prompt);
   if (!result && !decisionAnswers) return;
 
-  const finalCategory = decisionCategory || result?.category || 'bug';
+  const isBugTitle = /^\s*\[bug\]/i.test(issue.title || '');
+  const finalCategory = decisionCategory || result?.category || (isBugTitle ? 'bug' : 'bug');
   const chosenLabels = new Set(
     [...(Array.isArray(result?.labels) ? result.labels : []), ...fallbackLabels].filter((l) => ALLOWED_LABELS.has(l)),
   );
   if (decisionArea && decisionArea !== 'none' && ALLOWED_LABELS.has(decisionArea)) chosenLabels.add(decisionArea);
   if ((decisionAnswers?.is_pixel?.noul ?? 0) >= 0.7) chosenLabels.add('device:pixel');
   if ((decisionAnswers?.is_samsung?.noul ?? 0) >= 0.7) chosenLabels.add('device:samsung');
-  if (finalCategory === 'bug' || finalCategory === 'known_issue') chosenLabels.add('bug');
-  if (finalCategory === 'feature_request') chosenLabels.add('enhancement');
+  if (finalCategory === 'bug' || finalCategory === 'known_issue' || isBugTitle) chosenLabels.add('bug');
+  if (finalCategory === 'feature_request' && !isBugTitle) chosenLabels.add('enhancement');
   if (finalCategory === 'duplicate') chosenLabels.add('duplicate');
   if (finalCategory === 'known_issue') chosenLabels.add('known-issue');
-  if (finalCategory === 'needs_info' || (decisionAnswers?.needs_more_info?.noul ?? 0) >= 0.75) {
+  if ((finalCategory === 'needs_info' || (decisionAnswers?.needs_more_info?.noul ?? 0) >= 0.75) && !hasLogs) {
     chosenLabels.add('needs-info');
   }
 
-  if (chosenLabels.size > 0) {
-    await ensureLabelColors([...chosenLabels]);
-    await gh(`/issues/${issueNumber}/labels`, 'POST', { labels: [...chosenLabels] });
+  // Enforce mutually exclusive bug vs enhancement on [Bug] reports.
+  if (isBugTitle || chosenLabels.has('bug')) {
+    if (finalCategory !== 'feature_request') chosenLabels.delete('enhancement');
   }
-  if (currentLabels.has('needs review')) {
-    await gh(`/issues/${issueNumber}/labels/${encodeURIComponent('needs review')}`, 'DELETE').catch(() => {});
+  // Never keep area:updater solely because the user reported from a Nightly build.
+  if (!fallbackLabels.includes('area:updater') && decisionArea !== 'area:updater') {
+    chosenLabels.delete('area:updater');
   }
-  if (hasLogs && currentLabels.has('needs-info')) {
-    await gh(`/issues/${issueNumber}/labels/needs-info`, 'DELETE').catch(() => {});
+  if (hasLogs) {
+    chosenLabels.delete('needs-info');
   }
 
-  const replyText = String(result.reply || '').trim();
-  if (!replyText) return;
+  const labelsToRemove = new Set(
+    (Array.isArray(result?.removeLabels) ? result.removeLabels : []).filter(
+      (l) => typeof l === 'string' && currentLabels.has(l) && !chosenLabels.has(l) && (ALLOWED_LABELS.has(l) || l === 'needs review'),
+    ),
+  );
+  if (currentLabels.has('needs review')) labelsToRemove.add('needs review');
+  if (hasLogs && currentLabels.has('needs-info')) labelsToRemove.add('needs-info');
+  if ((isBugTitle || chosenLabels.has('bug')) && !chosenLabels.has('enhancement') && currentLabels.has('enhancement')) {
+    labelsToRemove.add('enhancement');
+  }
+  if (currentLabels.has('area:updater') && !chosenLabels.has('area:updater')) {
+    labelsToRemove.add('area:updater');
+  }
+
+  const labelsToAdd = [...chosenLabels].filter((l) => !currentLabels.has(l));
+  if (labelsToAdd.length > 0) {
+    await ensureLabelColors(labelsToAdd);
+    await gh(`/issues/${issueNumber}/labels`, 'POST', { labels: labelsToAdd });
+  }
+  for (const label of labelsToRemove) {
+    await gh(`/issues/${issueNumber}/labels/${encodeURIComponent(label)}`, 'DELETE').catch(() => {});
+  }
+
+  const replyText = String(result?.reply || '').trim();
+  if (!replyText) {
+    console.log(`No reply text generated for #${issueNumber}; labels updated.`);
+    return;
+  }
 
   const body = `${BOT_MARKER}\n${replyText}\n\n— *Antigravity Bot*`;
   const existingBotComment = comments.find((c) => (c.body || '').includes(BOT_MARKER));
-  if (process.env.GITHUB_EVENT_NAME === 'issue_comment' || !existingBotComment) {
+  const lastBotComment = comments.filter((c) => (c.body || '').includes(BOT_MARKER)).at(-1);
+  const lastUserComment = userComments.at(-1);
+  const hasNewerUserComment =
+    !!lastUserComment && (!lastBotComment || new Date(lastUserComment.created_at) > new Date(lastBotComment.created_at));
+  if (process.env.GITHUB_EVENT_NAME === 'issue_comment' || !existingBotComment || hasNewerUserComment) {
     await gh(`/issues/${issueNumber}/comments`, 'POST', { body });
   } else if (existingBotComment.body.trim() !== body.trim()) {
     await gh(`/issues/comments/${existingBotComment.id}`, 'PATCH', { body });
