@@ -1794,7 +1794,7 @@ fun JetskiWebViewHost(
     }
 
     var isFoldedPreview by remember(layoutEmulation) { mutableStateOf(false) }
-    androidx.compose.runtime.LaunchedEffect(isFoldedPreview, layoutEmulation, webView) {
+    androidx.compose.runtime.LaunchedEffect(isFoldedPreview, layoutEmulation, webView, isPageLoading, contentMounted) {
         webView.evaluateJavascript(
             "window.__agyApplyLayoutEmulation?.(${JSONObject.quote(layoutEmulation)}, $isFoldedPreview);",
             null

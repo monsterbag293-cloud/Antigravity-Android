@@ -231,7 +231,7 @@ class JetskiBundleLoader {
 
         private fun diskPatchedMainJsFile(): File? {
             val dir = backingFile.parentFile ?: return null
-            return File(dir, "${backingFile.name}.patched_v150_p3_${backingFile.length()}_${backingFile.lastModified()}.js")
+            return File(dir, "${backingFile.name}.patched_v150_p4_${backingFile.length()}_${backingFile.lastModified()}.js")
         }
 
         private fun diskPatchReportFile(diskCache: File?): File? =
@@ -442,22 +442,20 @@ class JetskiBundleLoader {
             }
             var hideThinkingEffortFixed = false
             run {
-                val target = "models:{feature:{hideThinkingEffort:!0}}"
-                if (text.contains(target)) {
-                    text = text.replace(target, "models:{feature:{hideThinkingEffort:!1}}")
-                    hideThinkingEffortFixed = true
-                }
-                val runtimeAnchor = """get("models")?.hideThinkingEffort===!0"""
-                val rPos = text.indexOf(runtimeAnchor)
-                if (rPos >= 0) {
-                    val start = maxOf(0, rPos - 48)
-                    val end = rPos + runtimeAnchor.length
-                    val slice = text.substring(start, end)
-                    val m = Regex("""[A-Za-z0-9_${'$'}]+\.get\("models"\)\?\.hideThinkingEffort===!0""").find(slice)
-                    if (m != null) {
-                        text = text.replaceRange(start + m.range.first, start + m.range.last + 1, "!1")
+                val targets = listOf(
+                    "models:{feature:{hideThinkingEffort:!0}}",
+                    "hideThinkingEffort:!0"
+                )
+                for (target in targets) {
+                    if (text.contains(target)) {
+                        text = text.replace(target, target.replace("!0", "!1"))
                         hideThinkingEffortFixed = true
                     }
+                }
+                val runtimeRegex = Regex("""[A-Za-z0-9_${'$'}]+\.get\("models"\)\?\.hideThinkingEffort===!0""")
+                if (runtimeRegex.containsMatchIn(text)) {
+                    text = runtimeRegex.replace(text, "!1")
+                    hideThinkingEffortFixed = true
                 }
             }
             var avatarSpacerFixed = false
@@ -2733,6 +2731,9 @@ class JetskiBundleLoader {
                 append("        if (m === 'Phone') return false;\n")
                 append("        if (m === 'Foldable') return !window.__agyPreviewFolded;\n")
                 append("        if (m === 'Tablet') return h <= 0 || w >= h;\n")
+                append("        if (window.screen && window.screen.width > 0 && window.screen.height > 0) {\n")
+                append("          return window.screen.width > window.screen.height;\n")
+                append("        }\n")
                 append("        return w > h;\n")
                 append("      };\n")
                 append("      window.__agyApplyLayoutEmulation = function(mode, folded) {\n")
@@ -2752,6 +2753,7 @@ class JetskiBundleLoader {
                 append("        } catch (_) {}\n")
                 append("      };\n")
                 append("      window.__agyApplyLayoutEmulation(window.__agyLayoutEmulation);\n")
+                append("      document.addEventListener('DOMContentLoaded', () => window.__agyApplyLayoutEmulation(window.__agyLayoutEmulation));\n")
                 append("      window.addEventListener('resize', () => window.__agyApplyLayoutEmulation(window.__agyLayoutEmulation));\n")
                 append("      const SWIPE_MOVE_THRESHOLD_PX = 16;\n")
                 append("      let swipeStartX = 0;\n")
@@ -3515,6 +3517,9 @@ class JetskiBundleLoader {
                 append("      function syncMobileUiState() {\n")
                 append("        checkPendingAuthReturn();\n")
                 append("        if (document.body) {\n")
+                append("          if (!document.body.classList.contains('agy-layout-phone') && !document.body.classList.contains('agy-layout-tablet')) {\n")
+                append("            window.__agyApplyLayoutEmulation?.(window.__agyLayoutEmulation);\n")
+                append("          }\n")
                 append("          const isDark = document.body.classList.contains('dark');\n")
                 append("          if (isDark !== lastSyncedDark) {\n")
                 append("            lastSyncedDark = isDark;\n")

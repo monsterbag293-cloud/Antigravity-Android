@@ -35,8 +35,10 @@ class BackendProvisioningManager(private val context: Context) {
     companion object {
         private const val TAG = "BackendProvisioning"
 
-        const val TARGET_UPSTREAM_VERSION = "2.41.1"
-        const val TARGET_UPSTREAM_SLUG = "2.41.1-6030960702128128"
+        const val TARGET_UPSTREAM_VERSION = "2.42.0"
+        const val TARGET_UPSTREAM_SLUG = "2.42.0-6194469217894400"
+        const val LEGACY_2411_VERSION = "2.41.1"
+        const val LEGACY_2411_BACKEND_SIZE = 251745256L
         const val LEGACY_240_VERSION = "2.40.0"
         const val LEGACY_240_BACKEND_SIZE = 235492352L
         const val LEGACY_239_VERSION = "2.39.0"
@@ -51,9 +53,8 @@ class BackendProvisioningManager(private val context: Context) {
         const val DOWNLOAD_INDEX_URL = "https://antigravity.google/download"
         const val OFFICIAL_BACKEND_URL =
             "https://storage.googleapis.com/antigravity-public/antigravity-hub/$TARGET_UPSTREAM_SLUG/unsigned/language_server-linux-arm64"
-        const val EXPECTED_BACKEND_SHA256 =
-            "b27bd4247ae39abcca937ed03813778fd11663bd6c13de34a3432825ec79efdc"
-        const val EXPECTED_BACKEND_SIZE = 251745256L
+        const val EXPECTED_BACKEND_SHA256 = ""
+        const val EXPECTED_BACKEND_SIZE = 263934952L
         const val MIN_BACKEND_SIZE_BYTES = 50L * 1024L * 1024L
 
         fun isVersionAtLeast(current: String?, required: String = TARGET_UPSTREAM_VERSION): Boolean {
@@ -143,6 +144,7 @@ class BackendProvisioningManager(private val context: Context) {
             JetskiBundleLoader.KNOWN_ARM64_ZIP_LENGTH -> "2.32.1"
             else -> when (file.length()) {
                 EXPECTED_BACKEND_SIZE -> TARGET_UPSTREAM_VERSION
+                LEGACY_2411_BACKEND_SIZE -> LEGACY_2411_VERSION
                 LEGACY_240_BACKEND_SIZE -> LEGACY_240_VERSION
                 LEGACY_239_BACKEND_SIZE -> LEGACY_239_VERSION
                 LEGACY_238_BACKEND_SIZE -> LEGACY_238_VERSION

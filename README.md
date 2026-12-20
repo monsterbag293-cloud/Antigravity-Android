@@ -13,7 +13,7 @@
 
 An unofficial native Android port and mobile compatibility runtime for **Google Antigravity**, running Antigravity's autonomous agent environment and workspace directly on Android phones and tablets.
 
-> **Stable Release:** `v1.4.0` (Antigravity `2.40.0`) · **Nightly:** `Antigravity Nightly` (`2.41.1` Nightly Preview — installs side-by-side)
+> **Stable Release:** `v1.4.0` (Antigravity `2.40.0`) · **Nightly:** `Antigravity Nightly` (`2.42.0` Nightly Preview — installs side-by-side)
 
 ---
 
@@ -27,7 +27,7 @@ An unofficial native Android port and mobile compatibility runtime for **Google 
 | Channel | Android App | Antigravity Runtime | Package ID | App Data & PRoot |
 |---|---|---|---|---|
 | **[Stable (`v1.4.0`)](https://github.com/monsterbag293-cloud/Antigravity-Android/releases/latest)** | `v1.4.0` | `2.40.0` | `dev.agentic.workspace` | Separate |
-| **[Nightly (Preview)](https://github.com/monsterbag293-cloud/Antigravity-Android/releases/tag/nightly)** | Rolling builds | `2.41.1` (Nightly Preview) | `dev.agentic.workspace.nightly` | Separate |
+| **[Nightly (Preview)](https://github.com/monsterbag293-cloud/Antigravity-Android/releases/tag/nightly)** | Rolling builds | `2.42.0` (Nightly Preview) | `dev.agentic.workspace.nightly` | Separate |
 
 > [!WARNING]
 > **Unofficial Client Disclaimer & Account Risk:** This project is an unofficial community port and is not affiliated with or supported by Google. Although it runs the official unmodified upstream `language_server` binary locally inside PRoot and supports BYOK API keys in Settings, running an unofficial client carries potential Terms of Service and account risks (and using BYOK does not necessarily eliminate all service or account risks). **Use at your own risk** (or use a secondary Google account).
