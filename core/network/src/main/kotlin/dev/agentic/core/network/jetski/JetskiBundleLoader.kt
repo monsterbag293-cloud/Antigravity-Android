@@ -95,6 +95,8 @@ class JetskiBundleLoader {
         @Volatile
         var lastPatchReport: JetskiPatchReport? = null
 
+        private val MAIN_JS_PATCH_LOCK = Any()
+
         private const val LOCAL_FILE_HEADER_SIG = 0x04034B50
         private const val CENTRAL_DIR_HEADER_SIG = 0x02014B50
         private const val EOCD_SIG = 0x06054B50
@@ -132,7 +134,8 @@ class JetskiBundleLoader {
     inner class LoadedJetskiBundle internal constructor(
         val metadata: JetskiBundleMetadata,
         private val backingFile: File,
-        private val entries: Map<String, ZipEntryIndex>
+        private val entries: Map<String, ZipEntryIndex>,
+        prewarmMainJs: Boolean = true
     ) {
         fun hasAsset(path: String): Boolean {
             val normalized = path.trimStart('/')
@@ -173,14 +176,17 @@ class JetskiBundleLoader {
         private var cachedPatchedMainJs: ByteArray? = null
 
         init {
-            // Pre-warm patched main.js in background so the WebView's initial load doesn't block ~1.5s
-            Thread({
-                runCatching {
-                    if (cachedPatchedMainJs == null && entries.containsKey("main.js")) {
-                        getOrPatchMainJs()
+            // Only pre-warm patched main.js when opening a bundle for active WebView serving,
+            // never on lightweight validation/version-detection calls.
+            if (prewarmMainJs) {
+                Thread({
+                    runCatching {
+                        if (cachedPatchedMainJs == null && entries.containsKey("main.js")) {
+                            getOrPatchMainJs()
+                        }
                     }
-                }
-            }, "agy-bundle-prewarm").start()
+                }, "agy-bundle-prewarm").start()
+            }
         }
 
         private fun findJsObjectPropertySpan(text: String, propertyName: String, startFrom: Int = 0): IntRange? {
@@ -275,9 +281,8 @@ class JetskiBundleLoader {
             appendLine("orchestratorMergedMatched=${r.orchestratorMergedMatched}")
         }
 
-        @Synchronized
-        private fun getOrPatchMainJs(): ByteArray? {
-            cachedPatchedMainJs?.let { return it }
+        private fun getOrPatchMainJs(): ByteArray? = synchronized(MAIN_JS_PATCH_LOCK) {
+            cachedPatchedMainJs?.let { return@synchronized it }
             val diskCache = diskPatchedMainJsFile()
             val reportFile = diskPatchReportFile(diskCache)
             if (diskCache != null && diskCache.exists() && diskCache.length() > 1_000_000L) {
@@ -287,11 +292,11 @@ class JetskiBundleLoader {
                     if (cached != null) {
                         lastPatchReport = restoredReport
                         cachedPatchedMainJs = cached
-                        return cached
+                        return@synchronized cached
                     }
                 }
             }
-            val raw = readAssetBytes("main.js") ?: return null
+            val raw = readAssetBytes("main.js") ?: return@synchronized null
             val patched = patchMainJsForMobile(raw)
             if (diskCache != null) {
                 runCatching {
@@ -311,7 +316,7 @@ class JetskiBundleLoader {
                     }
                 }
             }
-            return patched
+            return@synchronized patched
         }
 
         private fun patchMainJsForMobile(raw: ByteArray): ByteArray {
@@ -657,7 +662,7 @@ class JetskiBundleLoader {
                     entryCount = entries.size,
                     assetPaths = entries.keys
                 )
-                val bundle = LoadedJetskiBundle(metadata, file, entries)
+                val bundle = LoadedJetskiBundle(metadata, file, entries, prewarmMainJs = verifyMainJsContent)
 
                 // Verify semantic compatibility of index.html and main.js
                 val indexHtml = bundle.readAssetBytes("index.html")?.toString(Charsets.UTF_8) ?: ""
