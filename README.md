@@ -11,7 +11,13 @@
   <a href="https://github.com/monsterbag293-cloud/Antigravity-Android/stargazers"><img src="https://img.shields.io/github/stars/monsterbag293-cloud/Antigravity-Android?style=flat&logo=github" alt="GitHub Stars" /></a>
 </p>
 
+> [!NOTE]
+> **Official Mobile App vs. This Port:** Google has released an official [Google Antigravity app on Google Play](https://play.google.com/store/apps/details?id=com.google.android.apps.antigravity). While the official app is great for managing remote cloud agents and pairing with a desktop workstation, it only supports cloud chats and remote sessions on mobile.
+>
+> **This unofficial port runs the full Antigravity workspace locally on-device** using a self-contained PRoot Linux environment—no cloud VM or tethered PC required.
+
 An unofficial native Android port and mobile compatibility runtime for **Google Antigravity**, running Antigravity's autonomous agent environment and workspace directly on Android phones and tablets.
+
 
 > **Stable Release:** `v1.4.0` (Antigravity `2.40.0`) · **Nightly:** `Antigravity Nightly` (`2.42.0` Nightly Preview — installs side-by-side)
 
