@@ -175,7 +175,9 @@ fun JetskiWebViewHost(
             put("enabled", isDynamicThemeActive)
             put("supported", android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S)
             put("isDark", isSystemDark)
-            if (isDynamicThemeActive && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            // Always include dark/light Material You palettes on API 31+ so toggling ON in JS
+            // never applies undefined colors or flashes the opposite theme for a frame.
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
                 val darkScheme = androidx.compose.material3.dynamicDarkColorScheme(context)
                 val lightScheme = androidx.compose.material3.dynamicLightColorScheme(context)
                 val activeScheme = if (isSystemDark) darkScheme else lightScheme
@@ -1859,7 +1861,9 @@ fun JetskiWebViewHost(
     // Live vertical pixel-checker strip states (180x1 top & bottom strips sampled via PixelCopy without redraw loops)
     var topEdgeStrip by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     var bottomEdgeStrip by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
-    val stripesEnabled = isHubReady && !isPageLoading && contentMounted && (statusTopPx > 0 || navBottomPx > 0)
+    // Let the WebView's own GPU-composited edge-to-edge layers paint behind the status & gesture bars
+    // directly at 120Hz instead of overlaying delayed PixelCopy snapshots that lag behind drawers/themes.
+    val stripesEnabled = false
     var pixelSampleRequestNonce by remember { mutableIntStateOf(0) }
     var pixelSampleTrigger by remember { mutableStateOf<(() -> Unit)?>(null) }
 
