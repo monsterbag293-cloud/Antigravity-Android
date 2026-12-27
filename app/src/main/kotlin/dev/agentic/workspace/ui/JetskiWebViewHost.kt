@@ -1895,6 +1895,9 @@ fun JetskiWebViewHost(
             val lastBottomPixels = IntArray(stripWidth)
             val tmpBottomPixels = IntArray(stripWidth)
             var hasBottomPixels = false
+            // Reuse scratch Bitmaps across PixelCopy cycles to avoid per-second heap allocations
+            val copyBmpTop = Bitmap.createBitmap(stripWidth, 1, Bitmap.Config.ARGB_8888)
+            val copyBmpBottom = Bitmap.createBitmap(stripWidth, 1, Bitmap.Config.ARGB_8888)
 
             fun scheduleSample() {
                 if (disposed) return
@@ -1910,13 +1913,13 @@ fun JetskiWebViewHost(
                 }
                 val now = android.os.SystemClock.uptimeMillis()
                 val elapsed = now - lastSampleMs
-                if (elapsed < 180L) {
+                if (elapsed < 220L) {
                     if (!pendingSample) {
                         pendingSample = true
                         copyHandler.postDelayed({
                             pendingSample = false
                             scheduleSample()
-                        }, 180L - elapsed)
+                        }, 220L - elapsed)
                     }
                     return
                 }
@@ -1938,7 +1941,7 @@ fun JetskiWebViewHost(
                     inFlight = false
                     if (!disposed && pendingSample) {
                         pendingSample = false
-                        copyHandler.postDelayed(::scheduleSample, 180L)
+                        copyHandler.postDelayed(::scheduleSample, 220L)
                     }
                 }
 
@@ -1950,25 +1953,19 @@ fun JetskiWebViewHost(
                     val insetPadBottom = (2f * density.density).toInt().coerceAtLeast(2)
                     val bottomSampleY = (winTop + h - curNavBottom - insetPadBottom).coerceIn(winTop + 1, winTop + h - 2)
                     val bottomRect = android.graphics.Rect(winLeft, bottomSampleY, winLeft + w, bottomSampleY + 1)
-                    val bmpBottom = Bitmap.createBitmap(stripWidth, 1, Bitmap.Config.ARGB_8888)
                     try {
-                        android.view.PixelCopy.request(window, bottomRect, bmpBottom, { copyResult ->
+                        android.view.PixelCopy.request(window, bottomRect, copyBmpBottom, { copyResult ->
                             if (!disposed && copyResult == android.view.PixelCopy.SUCCESS) {
-                                bmpBottom.getPixels(tmpBottomPixels, 0, stripWidth, 0, 0, stripWidth, 1)
+                                copyBmpBottom.getPixels(tmpBottomPixels, 0, stripWidth, 0, 0, stripWidth, 1)
                                 if (!hasBottomPixels || !tmpBottomPixels.contentEquals(lastBottomPixels)) {
                                     tmpBottomPixels.copyInto(lastBottomPixels)
                                     hasBottomPixels = true
-                                    bottomEdgeStrip = bmpBottom.asImageBitmap()
-                                } else {
-                                    bmpBottom.recycle()
+                                    bottomEdgeStrip = Bitmap.createBitmap(copyBmpBottom).asImageBitmap()
                                 }
-                            } else {
-                                bmpBottom.recycle()
                             }
                             finishCycle()
                         }, copyHandler)
                     } catch (_: Exception) {
-                        bmpBottom.recycle()
                         finishCycle()
                     }
                 }
@@ -1977,25 +1974,19 @@ fun JetskiWebViewHost(
                     val insetPadTop = (6f * density.density).toInt().coerceAtLeast(4)
                     val topSampleY = (winTop + curStatusTop + insetPadTop).coerceIn(winTop + 1, winTop + h - 2)
                     val topRect = android.graphics.Rect(winLeft, topSampleY, winLeft + w, topSampleY + 1)
-                    val bmpTop = Bitmap.createBitmap(stripWidth, 1, Bitmap.Config.ARGB_8888)
                     try {
-                        android.view.PixelCopy.request(window, topRect, bmpTop, { copyResult ->
+                        android.view.PixelCopy.request(window, topRect, copyBmpTop, { copyResult ->
                             if (!disposed && copyResult == android.view.PixelCopy.SUCCESS) {
-                                bmpTop.getPixels(tmpTopPixels, 0, stripWidth, 0, 0, stripWidth, 1)
+                                copyBmpTop.getPixels(tmpTopPixels, 0, stripWidth, 0, 0, stripWidth, 1)
                                 if (!hasTopPixels || !tmpTopPixels.contentEquals(lastTopPixels)) {
                                     tmpTopPixels.copyInto(lastTopPixels)
                                     hasTopPixels = true
-                                    topEdgeStrip = bmpTop.asImageBitmap()
-                                } else {
-                                    bmpTop.recycle()
+                                    topEdgeStrip = Bitmap.createBitmap(copyBmpTop).asImageBitmap()
                                 }
-                            } else {
-                                bmpTop.recycle()
                             }
                             sampleBottomIfNeeded()
                         }, copyHandler)
                     } catch (_: Exception) {
-                        bmpTop.recycle()
                         sampleBottomIfNeeded()
                     }
                 } else {
@@ -2020,10 +2011,10 @@ fun JetskiWebViewHost(
                     if (!typingOrTerminalActive) {
                         scheduleSample()
                     }
-                    copyHandler.postDelayed(this, 1000L)
+                    copyHandler.postDelayed(this, 2000L)
                 }
             }
-            copyHandler.postDelayed(periodicRefresh, 350L)
+            copyHandler.postDelayed(periodicRefresh, 450L)
 
             onDispose {
                 disposed = true
@@ -2031,6 +2022,8 @@ fun JetskiWebViewHost(
                 copyHandler.removeCallbacks(touchSampleTag)
                 copyHandler.removeCallbacksAndMessages(null)
                 runCatching { webView.setOnScrollChangeListener(null) }
+                runCatching { if (!copyBmpTop.isRecycled) copyBmpTop.recycle() }
+                runCatching { if (!copyBmpBottom.isRecycled) copyBmpBottom.recycle() }
             }
         }
     }

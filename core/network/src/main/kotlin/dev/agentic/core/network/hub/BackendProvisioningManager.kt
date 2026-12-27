@@ -372,7 +372,7 @@ class BackendProvisioningManager(private val context: Context) {
             downloadBackendBinary(resolvedUrl, expectedSha256) { pct ->
                 val mappedPct = downloadBasePct + (pct * downloadSpanPct / 100)
                 onProgress?.invoke(
-                    ProvisioningStatus.Progress("Downloading", mappedPct, "Downloading backend runtime: $pct%")
+                    ProvisioningStatus.Progress("Downloading", mappedPct, "Backend runtime ($pct%)")
                 )
             }
 
@@ -1363,14 +1363,20 @@ except Exception as e:
                 append("- `agentapi` is at `/tmp/gemini_app/antigravity/bin/agentapi`.\n")
             }
 
-            val geminiRoot = File(rootfsDir, "tmp/gemini_app").apply { mkdirs() }
-            val antigravityRoot = File(geminiRoot, "antigravity").apply { mkdirs() }
-            val rulesDir = File(antigravityRoot, "rules").apply { mkdirs() }
-            File(geminiRoot, "GEMINI.md").writeText(guide)
-            File(antigravityRoot, "GEMINI.md").writeText(guide)
-            File(antigravityRoot, "global_rules.md").writeText(guide)
-            File(rulesDir, "android_proot.md").writeText(guide)
-            Log.i(TAG, "Updated runtime environment guide at GEMINI.md")
+            val geminiRoot = File(rootfsDir, "tmp/gemini_app").apply { if (!exists()) mkdirs() }
+            val antigravityRoot = File(geminiRoot, "antigravity").apply { if (!exists()) mkdirs() }
+            val rulesDir = File(antigravityRoot, "rules").apply { if (!exists()) mkdirs() }
+            if (geminiRoot.isDirectory) {
+                File(geminiRoot, "GEMINI.md").writeText(guide)
+            }
+            if (antigravityRoot.isDirectory) {
+                File(antigravityRoot, "GEMINI.md").writeText(guide)
+                File(antigravityRoot, "global_rules.md").writeText(guide)
+            }
+            if (rulesDir.isDirectory) {
+                File(rulesDir, "android_proot.md").writeText(guide)
+                Log.i(TAG, "Updated runtime environment guide at GEMINI.md")
+            }
         } catch (e: Exception) {
             Log.w(TAG, "Failed to write GEMINI.md (non-fatal): ${e.message}")
         }

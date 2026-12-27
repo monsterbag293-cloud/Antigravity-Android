@@ -409,8 +409,13 @@ fun SettingsScreen(
                                         val memStr = if (localBackendState.memoryRssKb > 0) {
                                             " • ${localBackendState.memoryRssKb / 1024} MB RAM"
                                         } else ""
+                                        val pendingRestartNote = if (
+                                            !installedBackendVersion.isNullOrBlank() &&
+                                            localBackendState.lsVersion.isNotBlank() &&
+                                            installedBackendVersion != localBackendState.lsVersion
+                                        ) " (restart for v$installedBackendVersion)" else ""
                                         Text(
-                                            text = "Port ${localBackendState.port} • v${localBackendState.lsVersion}$memStr",
+                                            text = "Port ${localBackendState.port} • v${localBackendState.lsVersion}$memStr$pendingRestartNote",
                                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = googleSans),
                                             color = AgSubtleText
                                         )

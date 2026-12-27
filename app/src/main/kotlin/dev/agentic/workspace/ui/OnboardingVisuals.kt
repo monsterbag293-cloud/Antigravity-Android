@@ -123,7 +123,7 @@ fun rememberGoogleSansFamilies(): GoogleSansFamilies {
 
 val ANTIGRAVITY_LOADING_TIPS: List<String> = listOf(
     "Tip: Tap the sliders button next to Settings in the sidebar anytime to open Android Host Settings.",
-    "Tip: Enable Liquid Glass Mode in Appearance or Host Settings for translucent switches and fluid buttons.",
+    "Tip: Export sanitized logs & diagnostics (.zip) anytime from Host Settings if you run into an issue.",
     "Tip: Turn on Default Device Theme in Appearance to match Android Material You colors in Light or Dark mode.",
     "Tip: Rotate your phone to landscape anytime to switch into multi-column Tablet workspace mode.",
     "Tip: Swipe on the right backdrop gap of an open sidebar to dismiss it cleanly.",
