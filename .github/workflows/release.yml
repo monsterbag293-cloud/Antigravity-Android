@@ -63,13 +63,13 @@ jobs:
           TAG="${{ steps.tag.outputs.value }}"
           mkdir -p dist
           APK_SRC=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
-          APK_DST="dist/antigravity-${TAG}-release.apk"
+          APK_DST="dist/antigravity-unofficial-${TAG}-release.apk"
           cp "$APK_SRC" "$APK_DST"
           SHA=$(sha256sum "$APK_DST" | awk '{print $1}')
           BYTES=$(stat -c%s "$APK_DST")
           BODY_SRC="Updates/RELEASE_${TAG}.md"
           BODY_DST="dist/RELEASE_BODY.md"
-          TAG="$TAG" APK_NAME="antigravity-${TAG}-release.apk" SHA="$SHA" BYTES="$BYTES" BODY_SRC="$BODY_SRC" BODY_DST="$BODY_DST" python3 - <<'PY'
+          TAG="$TAG" APK_NAME="antigravity-unofficial-${TAG}-release.apk" SHA="$SHA" BYTES="$BYTES" BODY_SRC="$BODY_SRC" BODY_DST="$BODY_DST" python3 - <<'PY'
           import os, re
           tag = os.environ["TAG"]
           apk_name = os.environ["APK_NAME"]
@@ -99,7 +99,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.tag.outputs.value }}
-          name: "Antigravity for Android ${{ steps.tag.outputs.value }}"
+          name: "Antigravity for Android (Unofficial) ${{ steps.tag.outputs.value }}"
           body_path: ${{ steps.artifact.outputs.body_path }}
           prerelease: false
           files: |
