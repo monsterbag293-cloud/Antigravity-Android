@@ -235,9 +235,19 @@ class JetskiBundleLoader {
             }
         }
 
+        private fun localizeDeviceWording(input: String): String = input
+            .replace("This Computer", "This Device")
+            .replace("This computer", "This device")
+            .replace("this computer", "this device")
+            .replace("Your Computer", "Your Device")
+            .replace("Your computer", "Your device")
+            .replace("your computer", "your device")
+            .replace("the computer running", "the device running")
+            .replace("Prevent the computer from sleeping", "Prevent the device from sleeping")
+
         private fun diskPatchedMainJsFile(): File? {
             val dir = backingFile.parentFile ?: return null
-            return File(dir, "${backingFile.name}.patched_v150_p5_${backingFile.length()}_${backingFile.lastModified()}.js")
+            return File(dir, "${backingFile.name}.patched_v150_p6_${backingFile.length()}_${backingFile.lastModified()}.js")
         }
 
         private fun diskPatchReportFile(diskCache: File?): File? =
@@ -574,10 +584,7 @@ class JetskiBundleLoader {
                     }
                 }
             }
-            text = text
-                .replace("This Computer", "This Device")
-                .replace("This computer", "This device")
-                .replace("this computer", "this device")
+            text = localizeDeviceWording(text)
             val patchedBytes = text.toByteArray(Charsets.UTF_8)
             cachedPatchedMainJs = patchedBytes
             return patchedBytes
@@ -599,11 +606,7 @@ class JetskiBundleLoader {
                 val bytes = when (normalized) {
                     "main.js" -> getOrPatchMainJs() ?: return null
                     "i18n/en.json" -> readAssetBytes(normalized)?.let { raw ->
-                        raw.toString(Charsets.UTF_8)
-                            .replace("This Computer", "This Device")
-                            .replace("This computer", "This device")
-                            .replace("this computer", "this device")
-                            .toByteArray(Charsets.UTF_8)
+                        localizeDeviceWording(raw.toString(Charsets.UTF_8)).toByteArray(Charsets.UTF_8)
                     } ?: return null
                     else -> readAssetBytes(normalized) ?: return null
                 }
@@ -1107,6 +1110,7 @@ class JetskiBundleLoader {
                 border-left: none !important;
               }
               /* Avoid double Close (X) buttons while Settings left navigation drawer is open */
+              html .settings-modal-container:has(.surface-opaque.bg-sidebar.z-50:not(.agy-settings-sb-closing)) > button.absolute.z-30,
               html .settings-modal-container:has(.surface-opaque.bg-sidebar.z-50:not(.agy-settings-sb-closing)) [data-main-content-header="true"] button[aria-label="Close"],
               html .settings-modal-container:has(.surface-opaque.bg-sidebar.z-50:not(.agy-settings-sb-closing)) header button[aria-label="Close"] {
                 opacity: 0 !important;
@@ -1438,12 +1442,8 @@ class JetskiBundleLoader {
                 padding-bottom: var(--ag-ime-total-bottom, 0px) !important;
                 box-sizing: border-box !important;
               }
-              html.agy-ime-animating [data-testid="chat-input"],
-              html.agy-ime-animating form:has(textarea),
-              html.agy-ime-animating .agy-composer-dock {
-                transform: translate3d(0, calc(-1 * var(--ag-ime-anim, 0px)), 0) !important;
-                transition: transform var(--ag-ime-dur, 240ms) cubic-bezier(0.2, 0.9, 0.2, 1) !important;
-                will-change: transform !important;
+              .agy-composer-dock, [data-testid="chat-input"] {
+                backface-visibility: hidden;
               }
               body.agy-layout-phone .agy-shell .flex-1 [data-testid="sidebar-split"] > .flex:first-child {
                 padding-bottom: calc(var(--ag-nav-bar-bottom, 0px) + 12px) !important;
@@ -1621,27 +1621,51 @@ class JetskiBundleLoader {
                 append("      }\n")
                 append("    };\n")
                 append("    let imeRaf = 0;\n")
+                append("    let imeAnimEl = null;\n")
+                append("    function findImeComposerEl() {\n")
+                append("      return document.querySelector('.agy-composer-dock') || document.querySelector('[data-testid=\"chat-input\"]')?.closest('form') || document.querySelector('[data-testid=\"chat-input\"]') || document.querySelector('form textarea')?.closest('form') || null;\n")
+                append("    }\n")
+                append("    function clearImeAnimEl() {\n")
+                append("      if (imeAnimEl) {\n")
+                append("        imeAnimEl.style.removeProperty('transition');\n")
+                append("        imeAnimEl.style.removeProperty('transform');\n")
+                append("        imeAnimEl.style.removeProperty('will-change');\n")
+                append("        imeAnimEl = null;\n")
+                append("      }\n")
+                append("    }\n")
+                append("    window.__agyRequestPixelSampleBurst = function() {\n")
+                append("      const bridge = window.__ANTIGRAVITY_ANDROID_BRIDGE__;\n")
+                append("      if (!bridge || typeof bridge.requestEdgeSample !== 'function') return;\n")
+                append("      [0, 60, 140, 240, 360, 500].forEach(function(ms) {\n")
+                append("        setTimeout(function() { try { bridge.requestEdgeSample(); } catch (_) {} }, ms);\n")
+                append("      });\n")
+                append("    };\n")
                 append("    window.__agyAnimateImeStart = function(targetDp, durationMs) {\n")
                 append("      if (typeof targetDp !== 'number' || targetDp < 0) return;\n")
                 append("      if (imeRaf) { cancelAnimationFrame(imeRaf); imeRaf = 0; }\n")
-                append("      const dur = Math.max(120, Math.min(420, durationMs || 240));\n")
+                append("      const dur = Math.max(150, Math.min(340, durationMs || 240));\n")
                 append("      const baseSettled = parseFloat(document.documentElement.style.getPropertyValue('--ag-ime-bottom') || '0') || 0;\n")
                 append("      const delta = targetDp - baseSettled;\n")
-                append("      document.documentElement.classList.remove('agy-ime-animating');\n")
-                append("      document.documentElement.style.setProperty('--ag-ime-anim', '0px');\n")
-                append("      document.documentElement.style.setProperty('--ag-ime-dur', dur + 'ms');\n")
-                append("      document.documentElement.classList.add('agy-ime-animating');\n")
+                append("      if (Math.abs(delta) < 1) return;\n")
+                append("      clearImeAnimEl();\n")
+                append("      const el = findImeComposerEl();\n")
+                append("      if (!el) return;\n")
+                append("      imeAnimEl = el;\n")
+                append("      el.style.setProperty('will-change', 'transform', 'important');\n")
+                append("      el.style.setProperty('transition', 'none', 'important');\n")
+                append("      el.style.setProperty('transform', 'translate3d(0, 0, 0)', 'important');\n")
                 append("      imeRaf = requestAnimationFrame(function() {\n")
                 append("        imeRaf = 0;\n")
-                append("        document.documentElement.style.setProperty('--ag-ime-anim', delta + 'px');\n")
+                append("        if (imeAnimEl !== el) return;\n")
+                append("        el.style.setProperty('transition', 'transform ' + dur + 'ms cubic-bezier(0.2, 0, 0, 1)', 'important');\n")
+                append("        el.style.setProperty('transform', 'translate3d(0, ' + (-delta) + 'px, 0)', 'important');\n")
                 append("      });\n")
                 append("    };\n")
                 append("    window.__agyOnImeProgress = function(dp) {};\n")
                 append("    window.__agyOnImeSettled = function(dp, terminalTotalDp, navDp) {\n")
                 append("      if (typeof dp === 'number' && dp >= 0) {\n")
                 append("        if (imeRaf) { cancelAnimationFrame(imeRaf); imeRaf = 0; }\n")
-                append("        document.documentElement.classList.remove('agy-ime-animating');\n")
-                append("        document.documentElement.style.setProperty('--ag-ime-anim', '0px');\n")
+                append("        clearImeAnimEl();\n")
                 append("        document.documentElement.style.setProperty('--ag-ime-bottom', dp + 'px');\n")
                 append("        const resolvedNav = typeof navDp === 'number' && navDp >= 0 ? navDp : (parseFloat(document.documentElement.style.getPropertyValue('--ag-nav-bar-bottom') || '0') || 0);\n")
                 append("        const totalBottom = (typeof terminalTotalDp === 'number' && terminalTotalDp > 0) ? terminalTotalDp : (dp > 0 ? (resolvedNav + dp) : 0);\n")
@@ -2763,6 +2787,7 @@ class JetskiBundleLoader {
                 append("        const toggleBtn = findLeftSidebarToggleBtn();\n")
                 append("        if (!toggleBtn || isSidebarAnimating) return;\n")
                 append("        toggleBtn.click();\n")
+                append("        window.__agyRequestPixelSampleBurst?.();\n")
                 append("        isSidebarAnimating = true;\n")
                 append("        document.body.classList.add('agy-sidebar-animating');\n")
                 append("        setTimeout(() => {\n")
@@ -3777,6 +3802,20 @@ class JetskiBundleLoader {
                 append("      };\n")
                 append("      attachUiObs();\n")
                 append("      if (!document.body) document.addEventListener('DOMContentLoaded', attachUiObs);\n")
+                append("      document.addEventListener('keydown', (e) => {\n")
+                append("        if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;\n")
+                append("        const t = e.target;\n")
+                append("        if (!t || !t.closest || t.closest('.xterm')) return;\n")
+                append("        if (!(t.tagName === 'TEXTAREA' || t.isContentEditable)) return;\n")
+                append("        if (!t.closest('[data-testid=\"chat-input\"], .agy-composer-dock, form')) return;\n")
+                append("        const txt = (t.tagName === 'TEXTAREA' ? t.value : t.textContent) || '';\n")
+                append("        if (!txt.trim()) return;\n")
+                append("        const nowTs = Date.now();\n")
+                append("        if (nowTs - (window.__agyLastSendHapticAt || 0) > 150) {\n")
+                append("          window.__agyLastSendHapticAt = nowTs;\n")
+                append("          agyHaptic('light');\n")
+                append("        }\n")
+                append("      }, true);\n")
                 append("      document.addEventListener('pointerdown', (e) => {\n")
                 append("        const btn = e.target && e.target.closest ? e.target.closest('button') : null;\n")
                 append("        if (btn && window.__ANTIGRAVITY_ANDROID_BRIDGE__?.startSpeechToText && isComposerMicButton(btn)) {\n")
@@ -3854,6 +3893,18 @@ class JetskiBundleLoader {
                 append("              }\n")
                 append("            }, 80);\n")
                 append("          }\n")
+                append("        }\n")
+                append("        const sendBtn = e.target && e.target.closest ? e.target.closest('button.agy-send-button, button[data-tooltip-id=\"input-send-button-send-tooltip\"], button[data-testid=\"send-button\"]') : null;\n")
+                append("        if (sendBtn && !sendBtn.disabled && sendBtn.getAttribute('aria-disabled') !== 'true') {\n")
+                append("          const nowTs = Date.now();\n")
+                append("          if (nowTs - (window.__agyLastSendHapticAt || 0) > 150) {\n")
+                append("            window.__agyLastSendHapticAt = nowTs;\n")
+                append("            agyHaptic('light');\n")
+                append("          }\n")
+                append("        }\n")
+                append("        const settingsDrawerBtn = e.target && e.target.closest ? e.target.closest('button[aria-label=\"Open settings menu\"], button[aria-label=\"Close\"], .settings-modal-container .surface-opaque.bg-sidebar.z-50 button, .settings-modal-container .bg-black\\/45.z-40') : null;\n")
+                append("        if (settingsDrawerBtn) {\n")
+                append("          window.__agyRequestPixelSampleBurst?.();\n")
                 append("        }\n")
                 append("        const dlAnchor = e.target && e.target.closest ? e.target.closest('a[href]') : null;\n")
                 append("        if (dlAnchor) {\n")
@@ -4719,6 +4770,7 @@ class JetskiBundleLoader {
                 append("            updatePillVisual(btn, next);\n")
                 append("            applyActiveM3Styles(nextCfg);\n")
                 append("            syncAppearanceThemeInputs(nextCfg);\n")
+                append("            window.__agyRequestPixelSampleBurst?.();\n")
                 append("            try { window.__ANTIGRAVITY_ANDROID_BRIDGE__?.setDefaultDeviceTheme?.(next); } catch (err) {}\n")
                 append("          };\n")
                 append("          row.addEventListener('click', toggle);\n")

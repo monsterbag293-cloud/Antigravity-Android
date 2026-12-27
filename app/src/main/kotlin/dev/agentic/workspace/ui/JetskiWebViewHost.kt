@@ -245,6 +245,7 @@ fun JetskiWebViewHost(
     var isAppInForeground by remember { mutableStateOf(true) }
     var isWebOverlayMenuActive by remember { mutableStateOf(false) }
     val isTerminalFocused = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    val requestEdgeSampleHolder = remember { arrayOf<(() -> Unit)?>(null) }
     var isTerminalFocusedState by remember { mutableStateOf(false) }
     var activeAgentCount by remember { mutableStateOf(0) }
     val lastFinishedNotifByCascade = remember { java.util.concurrent.ConcurrentHashMap<String, Long>() }
@@ -1050,6 +1051,14 @@ fun JetskiWebViewHost(
                             if (isWebOverlayMenuActive != active) {
                                 isWebOverlayMenuActive = active
                             }
+                            requestEdgeSampleHolder[0]?.invoke()
+                        }
+                    }
+
+                    @JavascriptInterface
+                    fun requestEdgeSample() {
+                        mainHandler.post {
+                            requestEdgeSampleHolder[0]?.invoke()
                         }
                     }
 
@@ -1913,13 +1922,13 @@ fun JetskiWebViewHost(
                 }
                 val now = android.os.SystemClock.uptimeMillis()
                 val elapsed = now - lastSampleMs
-                if (elapsed < 220L) {
+                if (elapsed < 60L) {
                     if (!pendingSample) {
                         pendingSample = true
                         copyHandler.postDelayed({
                             pendingSample = false
                             scheduleSample()
-                        }, 220L - elapsed)
+                        }, 60L - elapsed)
                     }
                     return
                 }
@@ -2001,6 +2010,7 @@ fun JetskiWebViewHost(
             webView.setOnScrollChangeListener(scrollListener)
             val touchSampleTag = Runnable { if (!disposed) scheduleSample() }
             pixelSampleTrigger = { if (!disposed) webView.post(touchSampleTag) }
+            requestEdgeSampleHolder[0] = pixelSampleTrigger
             webView.post { scheduleSample() }
             val periodicRefresh = object : Runnable {
                 override fun run() {
@@ -2019,6 +2029,7 @@ fun JetskiWebViewHost(
             onDispose {
                 disposed = true
                 pixelSampleTrigger = null
+                requestEdgeSampleHolder[0] = null
                 copyHandler.removeCallbacks(touchSampleTag)
                 copyHandler.removeCallbacksAndMessages(null)
                 runCatching { webView.setOnScrollChangeListener(null) }
@@ -2608,23 +2619,40 @@ private fun saveBase64DownloadToDevice(
 ) {
     try {
         var resolvedMime = rawMimeType.trim()
-        val pureBase64 = if (base64OrDataUrl.startsWith("data:")) {
+        val bytes: ByteArray = if (base64OrDataUrl.startsWith("data:")) {
             val header = base64OrDataUrl.substringBefore(",")
-            if (resolvedMime.isBlank() && header.contains(":") && header.contains(";")) {
+            val payload = base64OrDataUrl.substringAfter(",", "")
+            if (resolvedMime.isBlank() && header.contains(":")) {
                 resolvedMime = header.substringAfter(":").substringBefore(";").trim()
             }
-            base64OrDataUrl.substringAfter(",")
+            if (header.contains(";base64", ignoreCase = true)) {
+                android.util.Base64.decode(payload, android.util.Base64.DEFAULT)
+            } else {
+                android.net.Uri.decode(payload).toByteArray(Charsets.UTF_8)
+            }
         } else {
-            base64OrDataUrl
+            android.util.Base64.decode(base64OrDataUrl, android.util.Base64.DEFAULT)
         }
-        val bytes = android.util.Base64.decode(pureBase64, android.util.Base64.DEFAULT)
-        val rawSafeName = rawFileName.trim()
+        var rawSafeName = rawFileName.trim()
             .replace(Regex("[/\\\\:*?\"<>|]+"), "_")
             .ifEmpty { "antigravity_download_${System.currentTimeMillis()}" }
-        val inferredExt = rawSafeName.substringAfterLast('.', "").lowercase()
+        val hasExt = rawSafeName.contains('.') && rawSafeName.substringAfterLast('.').length in 1..10
         val effectiveMime = resolvedMime.ifBlank {
-            android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(inferredExt)
+            val ext = if (hasExt) rawSafeName.substringAfterLast('.', "").lowercase() else ""
+            android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
                 ?: "application/octet-stream"
+        }
+        if (!hasExt && effectiveMime != "application/octet-stream") {
+            val extFromMime = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(effectiveMime)
+                ?: when (effectiveMime.lowercase()) {
+                    "text/markdown" -> "md"
+                    "application/json" -> "json"
+                    "text/plain" -> "txt"
+                    else -> null
+                }
+            if (!extFromMime.isNullOrBlank()) {
+                rawSafeName = "$rawSafeName.$extFromMime"
+            }
         }
         val safeName = resolveUniqueDownloadName(context, rawSafeName, effectiveMime)
 

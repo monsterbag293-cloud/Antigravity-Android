@@ -111,6 +111,7 @@ object DiagnosticsShareHelper {
                     type = "application/zip"
                     putExtra(Intent.EXTRA_STREAM, uri)
                     putExtra(Intent.EXTRA_SUBJECT, "Antigravity Android Diagnostics ($stamp)")
+                    clipData = android.content.ClipData.newRawUri("Antigravity Diagnostics", uri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 val chooser = Intent.createChooser(shareIntent, "Share Diagnostics (.zip)").apply {
