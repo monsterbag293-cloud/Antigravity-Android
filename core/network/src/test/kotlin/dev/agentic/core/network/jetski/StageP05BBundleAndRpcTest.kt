@@ -420,13 +420,15 @@ class StageP05BBundleAndRpcTest {
     }
 
     @Test
-    fun `version comparison detects outdated builds before 2_42_0`() {
-        assertTrue(dev.agentic.core.network.hub.BackendProvisioningManager.isVersionAtLeast("2.42.0"))
-        assertTrue(dev.agentic.core.network.hub.BackendProvisioningManager.isVersionAtLeast("2.42.0-6194469217894400"))
+    fun `version comparison detects outdated builds before 2_43_1`() {
+        assertTrue(dev.agentic.core.network.hub.BackendProvisioningManager.isVersionAtLeast("2.43.1"))
+        assertTrue(dev.agentic.core.network.hub.BackendProvisioningManager.isVersionAtLeast("2.43.1-4643048328658944"))
+        assertTrue(dev.agentic.core.network.hub.BackendProvisioningManager.isVersionAtLeast("2.42.0", "2.42.0"))
         assertTrue(dev.agentic.core.network.hub.BackendProvisioningManager.isVersionAtLeast("2.41.1", "2.41.1"))
         assertTrue(dev.agentic.core.network.hub.BackendProvisioningManager.isVersionAtLeast("2.40.0", "2.40.0"))
         assertTrue(dev.agentic.core.network.hub.BackendProvisioningManager.isVersionAtLeast("2.39.0", "2.39.0"))
         assertTrue(dev.agentic.core.network.hub.BackendProvisioningManager.isVersionAtLeast("2.38.0", "2.38.0"))
+        assertFalse(dev.agentic.core.network.hub.BackendProvisioningManager.isVersionAtLeast("2.42.0"))
         assertFalse(dev.agentic.core.network.hub.BackendProvisioningManager.isVersionAtLeast("2.41.1"))
         assertFalse(dev.agentic.core.network.hub.BackendProvisioningManager.isVersionAtLeast("2.40.0"))
         assertFalse(dev.agentic.core.network.hub.BackendProvisioningManager.isVersionAtLeast("2.39.0"))
@@ -456,6 +458,7 @@ class StageP05BBundleAndRpcTest {
             ({getZoomLevel:()=>1,appVersion:O9(),revealInFilePicker:()=>{}});
             E.createElement("span",{className:kj("flex shrink-0 pl-1 opacity-50",f&&kj("can-hover:hidden can-hover:group-hover:flex can-hover:group-data-[highlighted]:flex",!m&&"can-hover:group-focus:flex"))},E.createElement(rx,{name:"chevron_right",size:14}));
             var yae={feature:{visible:!1},applyAll:[{runtimeGating:{customFlag:"enable-orchestrator-model-selection"},feature:{visible:!0}}],important:[W$]};
+            var c=()=>{(b.rootProvider.getState().appState?.productSkin??0)===0&&Z7e(b,2).catch(f=>{console.warn("[Settings] Seeding product skin failed",f)})};
         """.trimIndent()
         val baos = ByteArrayOutputStream()
         ZipOutputStream(baos).use { zos ->
@@ -470,6 +473,7 @@ class StageP05BBundleAndRpcTest {
             put("compiled_tailwind.css", ".x{}")
             put("diff_worker.js", "self.onmessage = function(e) {};")
             put("workers/shiki_worker.js", "self.postMessage({type:'ready'});")
+            put("i18n/en.json", """{"local":{"message":"This Computer"},"use":{"message":"Computer Use"}}""")
         }
         val tempFile = Files.createTempFile("jetski-2352-", ".zip").toFile()
         try {
@@ -492,7 +496,12 @@ class StageP05BBundleAndRpcTest {
             assertTrue("chevron should include data-agy-submenu-arrow", patched.contains("""{"data-agy-submenu-arrow":"1""""))
             assertTrue("orchestratorModel gate should be visible", patched.contains("""yae={feature:{visible:!0},applyAll:[{runtimeGating:{customFlag:"enable-orchestrator-model-selection"}"""))
             assertTrue("avatarSpacer should be disabled on mobile", patched.contains("avatarSpacer:{feature:!1}"))
-            assertTrue("appVersion should be overridden to 1.4.0", patched.contains("""appVersion:"1.4.0""""))
+            assertTrue("appVersion should be overridden to 1.5.0", patched.contains("""appVersion:"1.5.0""""))
+            assertTrue("productSkin should seed to Software Engineering (1)", patched.contains("Z7e(b,1)"))
+            val servedEn = bundle.serveAsset("/i18n/en.json", JetskiAppConfig(csrfToken = "csrf"))!!
+                .bytes.toString(Charsets.UTF_8)
+            assertTrue("i18n This Computer should be replaced with This Device", servedEn.contains("This Device"))
+            assertTrue("i18n Computer Use should stay untouched", servedEn.contains("Computer Use"))
             assertTrue("zoom menu item should be hidden in CSS", servedHtml.contains("""[data-testid="app-logo-menu-zoom-trigger"]"""))
             assertTrue("window controls reserve should be hidden in CSS", servedHtml.contains("""[data-testid="window-controls-reserve"]"""))
             assertTrue("Android back handler should be injected", servedHtml.contains("__agyHandleAndroidBack"))

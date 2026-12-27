@@ -43,8 +43,11 @@
 
 ## Phase 4: Multi-Device Verification & `v1.5.0` Release
 
-- [ ] Update launcher `app_name` in `app/src/main/res/values/strings.xml` and `app/src/nightly/res/values/strings.xml` to `Antigravity (Unofficial)` / `Antigravity Nightly (Unofficial)` so unofficial status is clear at a glance.
-- [ ] Bump `app/build.gradle.kts` to `versionCode = 8` / `versionName = "1.5.0"`.
-- [ ] Verify on **Pixel 10a** and **Galaxy Tab A8 (`SM-X200`)**.
-- [ ] Prepare `Updates/RELEASE_v1.5.0.md` and tag `v1.5.0` for signed CI release.
+- [x] Update launcher `app_name` in `app/src/main/res/values/strings.xml` and `app/src/nightly/res/values/strings.xml` to `Antigravity (Unofficial)` / `Antigravity Nightly (Unofficial)` so unofficial status is clear at a glance.
+- [x] Bump `app/build.gradle.kts` to `versionCode = 8` / `versionName = "1.5.0"` and in-app `appVersion` to `"1.5.0"`.
+- [x] Upgrade target upstream runtime to `2.43.1` (`2.43.1-4643048328658944`, legacy `2.42.0` migration verified live on Pixel 10 Pro).
+- [x] Fix Issue #9 (ghost `Toggle Side Panel` on open sidebar), Issue #10 (white **Default Device Theme** switch knob), WAL SQLite `3850` log spam, `i18n/en.json` `"This Device"` localization, `Software Engineering` default skin seeding, and Material 3 `--onyx-*` / sidebar / composer surface harmony.
+- [x] Verify Nightly `v1.5.0` on **Pixel 10 Pro** (`0.73%` janky frames, `p50=5ms`, `p95=8ms`, `0` SQLite/OOM/fatal errors).
+- [ ] User final verification before tagging `v1.5.0` for signed CI release.
+- [ ] Prepare `Updates/RELEASE_v1.5.0.md` *(drafted)* and tag `v1.5.0` for signed CI release (entering maintenance mode: hot fixes only).
 - [ ] *(After `v1.5.0` Stable ships)* Update `.github/ISSUE_TEMPLATE/bug_report.yml` to include a Diagnostics `.zip` attachment field.

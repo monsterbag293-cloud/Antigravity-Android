@@ -237,7 +237,7 @@ class JetskiBundleLoader {
 
         private fun diskPatchedMainJsFile(): File? {
             val dir = backingFile.parentFile ?: return null
-            return File(dir, "${backingFile.name}.patched_v150_p4_${backingFile.length()}_${backingFile.lastModified()}.js")
+            return File(dir, "${backingFile.name}.patched_v150_p5_${backingFile.length()}_${backingFile.lastModified()}.js")
         }
 
         private fun diskPatchReportFile(diskCache: File?): File? =
@@ -481,7 +481,7 @@ class JetskiBundleLoader {
                     val m = Regex("""appVersion:[A-Za-z0-9_${'$'}]+\(\)""").find(slice)
                     if (m != null) {
                         text = text.substring(0, pos + m.range.first) +
-                            """appVersion:"1.4.0"""" +
+                            """appVersion:"1.5.0"""" +
                             text.substring(pos + m.range.last + 1)
                         appVersionMatched = true
                     }
@@ -557,8 +557,26 @@ class JetskiBundleLoader {
             if (text.contains(chevronTarget)) {
                 text = text.replace(chevronTarget, chevronReplacement)
             }
+            // Default fresh installs to Software Engineering (productSkin = 1) instead of
+            // Knowledge Work (productSkin = 2) so Terminal & Review are visible out of the box.
+            run {
+                val seedAnchor = "Seeding product skin failed"
+                val pos = text.indexOf(seedAnchor)
+                if (pos >= 0) {
+                    val start = maxOf(0, pos - 160)
+                    val slice = text.substring(start, pos)
+                    val seedRegex = Regex("""(productSkin\?\?0\)===0&&[A-Za-z0-9_${'$'}]+\([A-Za-z0-9_${'$'}]+,)2(\))""")
+                    val m = seedRegex.find(slice)
+                    if (m != null) {
+                        text = text.substring(0, start + m.range.first) +
+                            "${m.groupValues[1]}1${m.groupValues[2]}" +
+                            text.substring(start + m.range.last + 1)
+                    }
+                }
+            }
             text = text
                 .replace("This Computer", "This Device")
+                .replace("This computer", "This device")
                 .replace("this computer", "this device")
             val patchedBytes = text.toByteArray(Charsets.UTF_8)
             cachedPatchedMainJs = patchedBytes
@@ -578,10 +596,16 @@ class JetskiBundleLoader {
 
             // Direct static asset hit
             if (normalized.isNotEmpty() && normalized != "index.html" && entries.containsKey(normalized)) {
-                val bytes = if (normalized == "main.js") {
-                    getOrPatchMainJs() ?: return null
-                } else {
-                    readAssetBytes(normalized) ?: return null
+                val bytes = when (normalized) {
+                    "main.js" -> getOrPatchMainJs() ?: return null
+                    "i18n/en.json" -> readAssetBytes(normalized)?.let { raw ->
+                        raw.toString(Charsets.UTF_8)
+                            .replace("This Computer", "This Device")
+                            .replace("This computer", "This device")
+                            .replace("this computer", "this device")
+                            .toByteArray(Charsets.UTF_8)
+                    } ?: return null
+                    else -> readAssetBytes(normalized) ?: return null
                 }
                 val ext = normalized.substringAfterLast('.', "").lowercase()
                 val mime = MIME_TYPES[ext] ?: "application/octet-stream"
@@ -866,9 +890,19 @@ class JetskiBundleLoader {
                 opacity: 1 !important;
                 pointer-events: auto !important;
               }
-              body.agy-layout-phone.agy-sidebar-open button[aria-label="Toggle Side Panel"] {
-                opacity: 0 !important;
-                pointer-events: none !important;
+              /* Polish Settings segmented pill rows on narrow phone viewports so labels don't squish */
+              body.agy-layout-phone .flex.items-center.justify-between:has([role="radiogroup"]),
+              body.agy-layout-phone [role="dialog"] .flex.items-center.justify-between:has([role="radiogroup"]) {
+                flex-wrap: wrap !important;
+                row-gap: 10px !important;
+              }
+              body.agy-layout-phone .flex.items-center.justify-between:has([role="radiogroup"]) > :first-child {
+                flex: 1 1 100% !important;
+                min-width: 0 !important;
+              }
+              body.agy-layout-phone .flex.items-center.justify-between:has([role="radiogroup"]) [role="radiogroup"] {
+                margin-left: auto !important;
+                max-width: 100% !important;
               }
               body.agy-layout-phone [data-testid="aux-pane-split"] {
                 position: relative !important;
@@ -4257,6 +4291,12 @@ class JetskiBundleLoader {
                 append("        const cardBg = useDark ? ('color-mix(in srgb, ' + mixBase + ' 4%, ' + bg + ')') : ('color-mix(in srgb, ' + mixBase + ' 2%, ' + bg + ')');\n")
                 append("        const popoverBg = useDark ? ('color-mix(in srgb, ' + mixBase + ' 6%, ' + bg + ')') : '#ffffff';\n")
                 append("        const sidebarBg = useDark ? ('color-mix(in srgb, ' + mixBase + ' 3%, ' + bg + ')') : ('color-mix(in srgb, ' + mixBase + ' 3%, ' + bg + ')');\n")
+                append("        const sidebarMutedBg = useDark ? ('color-mix(in srgb, ' + mixBase + ' 7%, ' + bg + ')') : ('color-mix(in srgb, ' + mixBase + ' 6%, ' + bg + ')');\n")
+                append("        const onyxFrameBg = useDark ? ('color-mix(in srgb, ' + mixBase + ' 3.5%, ' + bg + ')') : ('color-mix(in srgb, ' + mixBase + ' 3%, ' + bg + ')');\n")
+                append("        const onyxRaisedBg = useDark ? ('color-mix(in srgb, ' + mixBase + ' 6.5%, ' + bg + ')') : '#ffffff';\n")
+                append("        const onyxWellBg = useDark ? ('color-mix(in srgb, ' + mixBase + ' 5%, ' + bg + ')') : ('color-mix(in srgb, ' + mixBase + ' 6%, ' + bg + ')');\n")
+                append("        const onyxKeyBg = useDark ? ('color-mix(in srgb, ' + mixBase + ' 13%, ' + bg + ')') : '#ffffff';\n")
+                append("        const onyxSelBg = useDark ? ('color-mix(in srgb, ' + fg + ' 7.5%, ' + sidebarBg + ')') : ('color-mix(in srgb, ' + fg + ' 6.5%, ' + sidebarBg + ')');\n")
                 append("        const secBg = useDark ? ('color-mix(in srgb, ' + mixBase + ' 9%, ' + bg + ')') : ('color-mix(in srgb, ' + mixBase + ' 7%, ' + bg + ')');\n")
                 append("        const mutedBg = useDark ? ('color-mix(in srgb, ' + mixBase + ' 6%, ' + bg + ')') : ('color-mix(in srgb, ' + mixBase + ' 5%, ' + bg + ')');\n")
                 append("        const secFg = 'color-mix(in srgb, ' + fg + ' 84%, ' + bg + ')';\n")
@@ -4270,6 +4310,7 @@ class JetskiBundleLoader {
                 append("          ':root, html, body, body.dark, body.theme-light, body:not(.dark) {',\n")
                 append("          '  color-scheme: ' + (useDark ? 'dark' : 'light') + ';',\n")
                 append("          '  --background: ' + bg + ' !important;',\n")
+                append("          '  --shell: ' + sidebarBg + ' !important;',\n")
                 append("          '  --shell-canvas: ' + bg + ' !important;',\n")
                 append("          '  --foreground: ' + fg + ' !important;',\n")
                 append("          '  --primary: ' + accent + ' !important;',\n")
@@ -4282,7 +4323,14 @@ class JetskiBundleLoader {
                 append("          '  --popover: ' + popoverBg + ' !important;',\n")
                 append("          '  --popover-foreground: ' + fg + ' !important;',\n")
                 append("          '  --sidebar: ' + sidebarBg + ' !important;',\n")
+                append("          '  --sidebar-muted: ' + sidebarMutedBg + ' !important;',\n")
+                append("          '  --sidebar-secondary: ' + sidebarMutedBg + ' !important;',\n")
                 append("          '  --sidebar-foreground: ' + fg + ' !important;',\n")
+                append("          '  --onyx-frame: ' + onyxFrameBg + ' !important;',\n")
+                append("          '  --onyx-raised: ' + onyxRaisedBg + ' !important;',\n")
+                append("          '  --onyx-well: ' + onyxWellBg + ' !important;',\n")
+                append("          '  --onyx-key: ' + onyxKeyBg + ' !important;',\n")
+                append("          '  --onyx-selected: ' + onyxSelBg + ' !important;',\n")
                 append("          '  --secondary: ' + secBg + ' !important;',\n")
                 append("          '  --secondary-foreground: ' + secFg + ' !important;',\n")
                 append("          '  --muted: ' + mutedBg + ' !important;',\n")
@@ -4466,7 +4514,9 @@ class JetskiBundleLoader {
                 append("        const useDark = getEffectiveM3Dark(cfg);\n")
                 append("        const p = cfg ? ((useDark ? cfg.dark : cfg.light) || cfg) : null;\n")
                 append("        const trackOn = (p && p.accent) ? p.accent : 'var(--accent, #4285F4)';\n")
-                append("        const knobOn = (p && p.accentFg) ? p.accentFg : '#ffffff';\n")
+                append("        const normTrack = String(trackOn || '').trim().toLowerCase().replace(/\\s+/g, '');\n")
+                append("        const isPureWhiteTrack = normTrack === '#fff' || normTrack === '#ffffff' || normTrack === 'rgb(255,255,255)';\n")
+                append("        const knobOn = isPureWhiteTrack ? '#000000' : '#ffffff';\n")
                 append("        btn.style.backgroundColor = enabled ? trackOn : 'rgba(128,128,128,0.34)';\n")
                 append("        const knob = btn.querySelector('span');\n")
                 append("        if (knob) {\n")

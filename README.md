@@ -11,6 +11,11 @@
   <a href="https://github.com/monsterbag293-cloud/Antigravity-Android/stargazers"><img src="https://img.shields.io/github/stars/monsterbag293-cloud/Antigravity-Android?style=flat&logo=github" alt="GitHub Stars" /></a>
 </p>
 
+> [!IMPORTANT]
+> **Maintenance Mode Notice (`v1.5.0` — Final Major Release):** Starting with `v1.5.0`, **Antigravity for Android is entering maintenance mode** and will no longer receive major feature updates—**only critical hot fixes** going forward. Thanks to everyone who tested, filed issues, and followed along!
+>
+> *Stay tuned* — an unexpected update could still arrive in the future (such as exploring a separate **`v2.0.0`** APK that brings local/non-cloud conversations alongside Google's official mobile app).
+
 > [!NOTE]
 > **Official Mobile App vs. This Port:** Google has released an official [Google Antigravity app on Google Play](https://play.google.com/store/apps/details?id=com.google.android.apps.antigravity). While the official app is great for managing remote cloud agents and pairing with a desktop workstation, it only supports cloud chats and remote sessions on mobile.
 >
@@ -19,21 +24,21 @@
 An unofficial native Android port and mobile compatibility runtime for **Google Antigravity**, running Antigravity's autonomous agent environment and workspace directly on Android phones and tablets.
 
 
-> **Stable Release:** `v1.4.0` (Antigravity `2.40.0`) · **Nightly:** `Antigravity Nightly` (`2.42.0` Nightly Preview — installs side-by-side)
+> **Target Release:** `v1.5.0` (Antigravity `2.43.1`) · **Nightly:** `Antigravity Nightly (Unofficial)` (installs side-by-side)
 
 ---
 
 ## 📥 Download
 
 <p align="left">
-  <a href="https://github.com/monsterbag293-cloud/Antigravity-Android/releases/latest"><img src="https://img.shields.io/badge/Download-Stable%20(v1.4.0)-blue?style=for-the-badge&logo=github" alt="Download Stable" /></a>
-  <a href="https://github.com/monsterbag293-cloud/Antigravity-Android/releases/tag/nightly"><img src="https://img.shields.io/badge/Download-Nightly%20(Beta)-purple?style=for-the-badge&logo=github" alt="Download Nightly" /></a>
+  <a href="https://github.com/monsterbag293-cloud/Antigravity-Android/releases/latest"><img src="https://img.shields.io/badge/Download-Stable%20(Latest)-blue?style=for-the-badge&logo=github" alt="Download Stable" /></a>
+  <a href="https://github.com/monsterbag293-cloud/Antigravity-Android/releases/tag/nightly"><img src="https://img.shields.io/badge/Download-Nightly%20(Preview)-purple?style=for-the-badge&logo=github" alt="Download Nightly" /></a>
 </p>
 
 | Channel | Android App | Antigravity Runtime | Package ID | App Data & PRoot |
 |---|---|---|---|---|
-| **[Stable (`v1.4.0`)](https://github.com/monsterbag293-cloud/Antigravity-Android/releases/latest)** | `v1.4.0` | `2.40.0` | `dev.agentic.workspace` | Separate |
-| **[Nightly (Preview)](https://github.com/monsterbag293-cloud/Antigravity-Android/releases/tag/nightly)** | Rolling builds | `2.42.0` (Nightly Preview) | `dev.agentic.workspace.nightly` | Separate |
+| **[Stable (`v1.5.0` target)](https://github.com/monsterbag293-cloud/Antigravity-Android/releases/latest)** | `v1.5.0` (`Antigravity (Unofficial)`) | `2.43.1` | `dev.agentic.workspace` | Separate |
+| **[Nightly (Preview)](https://github.com/monsterbag293-cloud/Antigravity-Android/releases/tag/nightly)** | Rolling builds (`Antigravity Nightly (Unofficial)`) | `2.43.1` (Nightly Preview) | `dev.agentic.workspace.nightly` | Separate |
 
 > [!WARNING]
 > **Unofficial Client Disclaimer & Account Risk:** This project is an unofficial community port and is not affiliated with or supported by Google. Although it runs the official unmodified upstream `language_server` binary locally inside PRoot and supports BYOK API keys in Settings, running an unofficial client carries potential Terms of Service and account risks (and using BYOK does not necessarily eliminate all service or account risks). **Use at your own risk** (or use a secondary Google account).
@@ -54,15 +59,16 @@ An unofficial native Android port and mobile compatibility runtime for **Google 
 
 ## Key Features
 
-- **On-Device ARM64 PRoot Runtime (`2.40.0` Stable · `2.41.1` Nightly Beta):** Runs the official `language_server`, Python 3.12, Node.js v22, and Git natively inside an unprivileged Debian 12 PRoot container with `Range`-resumable downloads and runtime migration.
-- **Material 3 Dynamic "Default Device Theme":** Live Android 12+ Material You theme toggle inside **Settings → Appearance** (Light & Dark), plus edge-to-edge status/gesture bar blending via live `PixelCopy` viewport sampling.
-- **Mobile-First Workspace & Gestures:** Smooth finger-tracked sidebar drawer, always-visible **Add Project (`Folder+`)**, **Host** settings button beside **Settings**, native voice dictation (`SpeechRecognizer`), launcher shortcuts, and automatic Phone/Tablet layout switching.
+- **On-Device ARM64 PRoot Runtime (`2.43.1`):** Runs the official `language_server`, Python 3.12, Node.js v22, and Git natively inside an unprivileged Debian 12 PRoot container with `Range`-resumable downloads and runtime migration.
+- **Material 3 Dynamic "Default Device Theme":** Live Android 12+ Material You theme toggle inside **Settings → Appearance** (Light & Dark), now harmonizing `--onyx-*`, sidebar, composer, and segmented pill surfaces plus crisp white switch knobs and edge-to-edge `PixelCopy` status/gesture bar blending.
+- **Mobile Terminal Quick-Key Bar & Diagnostics Exporter:** Compact toolbar above the keyboard (`Esc`, `Tab`, `Ctrl+C`, `Ctrl+D`, `↑`, `↓`, `←`, `→`, `/`) plus one-tap sanitized **Export Logs & Diagnostics (`.zip`)** in Host Settings.
+- **Mobile-First Workspace & Gestures:** Smooth finger-tracked sidebar drawer, always-visible **Add Project (`Folder+`)**, **Host** settings button beside **Settings**, **Software Engineering** default layout, `"This Device"` localization, native voice dictation (`SpeechRecognizer`), launcher shortcuts, and automatic Phone/Tablet layout switching.
 - **Swarm & Automations Support:** Full Swarm sidecar UI, persistent scheduled automations with conversation reuse, and rich Android notifications showing the assistant's response.
-- **In-App Stable & Nightly Updater:** Switch between Stable and Nightly channels in Host Settings with SHA-256 verified downloads and one-tap installs.
+- **In-App Stable & Nightly Updater:** Switch between Stable and Nightly channels in Host Settings with SHA-256 verified downloads, commit changelog summaries, and one-tap **Switch to / Install Latest Stable** recovery.
 - **Fluid Popups & Seasonal Touches:** Unified `AntigravityModalDialog` with spring buttons, optional home-screen shortcut, and automatic Dec 1–31 holiday touches (and seasonal README/launcher icons).
 - **ARMv8.0 Compatibility Mode (QEMU):** Bundles `libqemu-aarch64.so` (with automatic `SIGILL` fallback and a manual Host Settings toggle) to help older ARMv8.0 devices lacking LSE atomics run the standalone backend (compatibility varies by device).
 - **Plugins, Skills & Customizations:** Remote HTTP/SSE MCP servers, skills, and Chrome Custom Tab OAuth flows — see [PLUGIN_COMPATIBILITY.md](PLUGIN_COMPATIBILITY.md) for PRoot limitations.
-- **Performance & System Integrations:** 64 KB chunked chat sync (helps prevent large-chat `OutOfMemoryError` crashes), WebView memory-trim handling, Quick Settings tile, Share Sheet (`ACTION_SEND`) receiver, and optional Biometric app lock.
+- **Performance & System Integrations:** 64 KB chunked chat sync (helps prevent large-chat `OutOfMemoryError` crashes), WAL-safe SQLite snapshotting, WebView memory-trim handling, Quick Settings tile, Share Sheet (`ACTION_SEND`) receiver, and optional Biometric app lock.
 
 ---
 

@@ -959,9 +959,21 @@ exec "@@LS" agentapi "@@@"
         if (!summariesDb.isFile) return emptyMap()
         val result = mutableMapOf<String, SummaryMeta>()
         val wsRegex = Regex("/tmp/gemini_app/(?:workspaces|storage)/([^/\"'\\s\\x00\\]]+)")
-        runCatching {
+        var snapshotDir: File? = null
+        try {
+            // Snapshot live WAL-mode DB (+ -wal/-shm sidecars) to avoid SQLite POSIX EBADF (3850)
+            // when reading while the language_server process holds the original file open.
+            snapshotDir = java.nio.file.Files.createTempDirectory("agy_summaries_").toFile()
+            val snapshotDb = File(snapshotDir, summariesDb.name)
+            summariesDb.copyTo(snapshotDb, overwrite = true)
+            for (suffix in listOf("-wal", "-shm")) {
+                val sidecar = File(summariesDb.parentFile, "${summariesDb.name}$suffix")
+                if (sidecar.isFile) {
+                    runCatching { sidecar.copyTo(File(snapshotDir, sidecar.name), overwrite = true) }
+                }
+            }
             android.database.sqlite.SQLiteDatabase.openDatabase(
-                summariesDb.absolutePath,
+                snapshotDb.absolutePath,
                 null,
                 android.database.sqlite.SQLiteDatabase.OPEN_READONLY
             ).use { db ->
@@ -981,6 +993,9 @@ exec "@@LS" agentapi "@@@"
                     }
                 }
             }
+        } catch (_: Exception) {
+        } finally {
+            runCatching { snapshotDir?.deleteRecursively() }
         }
         return result
     }
