@@ -146,6 +146,7 @@ fun JetskiWebViewHost(
     onCloseWebPreview: (() -> Unit)? = null,
     isGitLinked: Boolean = false,
     onRequestGitLogin: ((String) -> Unit)? = null,
+    onLoadingVisibilityChanged: ((Boolean) -> Unit)? = null,
     onOpenHostControls: () -> Unit,
     onSwitchToFallbackMode: () -> Unit,
     modifier: Modifier = Modifier
@@ -2295,10 +2296,17 @@ fun JetskiWebViewHost(
                 }
             }
 
+            val isLoadingOverlayVisible = (!isHubReady || isPageLoading || !contentMounted) && loadErrorDescription == null
+            androidx.compose.runtime.LaunchedEffect(isLoadingOverlayVisible) {
+                onLoadingVisibilityChanged?.invoke(isLoadingOverlayVisible)
+            }
+
             androidx.compose.runtime.LaunchedEffect(isHubReady, contentMounted, targetUrl) {
                 if (isHubReady && !contentMounted) {
-                    for (step in 1..40) {
+                    var step = 0
+                    while (!contentMounted) {
                         kotlinx.coroutines.delay(600)
+                        step++
                         if (contentMounted) break
                         webViewRef?.evaluateJavascript(
                             "(function(){ var r=document.getElementById('root'); return location.href + '|' + (r ? r.childElementCount : -1); })();"
@@ -2314,14 +2322,14 @@ fun JetskiWebViewHost(
                                 webViewRef?.loadUrl(targetUrl)
                             }
                         }
-                    }
-                    if (!contentMounted) {
-                        contentMounted = true
+                        if (step > 150) {
+                            kotlinx.coroutines.delay(1400)
+                        }
                     }
                 }
             }
 
-            if (!isHubReady || isPageLoading || !contentMounted) {
+            if (isLoadingOverlayVisible) {
                 val googleSans = rememberGoogleSansFamilies()
 
                 val (displayPercent, statusMessage, subMessage) = if (isHubReady) {
@@ -2381,10 +2389,10 @@ fun JetskiWebViewHost(
                             .align(Alignment.Center)
                             .padding(horizontal = 32.dp)
                     ) {
-                        val splashLogoRes = if (isDecemberHolidaySeason()) {
-                            dev.agentic.workspace.R.mipmap.ic_launcher_holiday_foreground
-                        } else {
-                            dev.agentic.workspace.R.mipmap.ic_launcher_foreground
+                        val (splashLogoRes, splashLogoScale) = when (currentSeasonalTheme()) {
+                            SeasonalTheme.NEW_YEAR -> dev.agentic.workspace.R.drawable.ic_antigravity_new_year to 1.32f
+                            SeasonalTheme.CHRISTMAS -> dev.agentic.workspace.R.mipmap.ic_launcher_holiday_foreground to 1.45f
+                            SeasonalTheme.NONE -> dev.agentic.workspace.R.mipmap.ic_launcher_foreground to 1.45f
                         }
                         androidx.compose.foundation.Image(
                             painter = androidx.compose.ui.res.painterResource(id = splashLogoRes),
@@ -2392,7 +2400,7 @@ fun JetskiWebViewHost(
                             contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                             modifier = Modifier
                                 .size(64.dp)
-                                .scale(1.45f)
+                                .scale(splashLogoScale)
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(

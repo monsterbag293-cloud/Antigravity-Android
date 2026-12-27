@@ -247,7 +247,7 @@ class JetskiBundleLoader {
 
         private fun diskPatchedMainJsFile(): File? {
             val dir = backingFile.parentFile ?: return null
-            return File(dir, "${backingFile.name}.patched_v150_p6_${backingFile.length()}_${backingFile.lastModified()}.js")
+            return File(dir, "${backingFile.name}.patched_v151_p1_${backingFile.length()}_${backingFile.lastModified()}.js")
         }
 
         private fun diskPatchReportFile(diskCache: File?): File? =
@@ -467,8 +467,8 @@ class JetskiBundleLoader {
                         hideThinkingEffortFixed = true
                     }
                 }
-                val runtimeRegex = Regex("""[A-Za-z0-9_${'$'}]+\.get\("models"\)\?\.hideThinkingEffort===!0""")
-                if (runtimeRegex.containsMatchIn(text)) {
+                if (text.contains(""".get("models")?.hideThinkingEffort===!0""")) {
+                    val runtimeRegex = Regex("""[A-Za-z0-9_${'$'}]+\.get\("models"\)\?\.hideThinkingEffort===!0""")
                     text = runtimeRegex.replace(text, "!1")
                     hideThinkingEffortFixed = true
                 }
@@ -491,7 +491,7 @@ class JetskiBundleLoader {
                     val m = Regex("""appVersion:[A-Za-z0-9_${'$'}]+\(\)""").find(slice)
                     if (m != null) {
                         text = text.substring(0, pos + m.range.first) +
-                            """appVersion:"1.5.0"""" +
+                            """appVersion:"1.5.1"""" +
                             text.substring(pos + m.range.last + 1)
                         appVersionMatched = true
                     }

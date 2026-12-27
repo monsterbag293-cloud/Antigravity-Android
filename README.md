@@ -24,7 +24,7 @@
 An unofficial native Android port and mobile compatibility runtime for **Google Antigravity**, running Antigravity's autonomous agent environment and workspace directly on Android phones and tablets.
 
 
-> **Latest Stable Release:** `v1.5.0` (Antigravity `2.43.1`) · **Nightly:** `Antigravity Nightly (Unofficial)` (installs side-by-side)
+> **Latest Stable Release:** `v1.5.1` (Antigravity `2.43.1`) · **Nightly:** `Antigravity Nightly (Unofficial)` (installs side-by-side)
 
 ---
 
@@ -37,7 +37,7 @@ An unofficial native Android port and mobile compatibility runtime for **Google 
 
 | Channel | Android App | Antigravity Runtime | Package ID | App Data & PRoot |
 |---|---|---|---|---|
-| **[Stable (`v1.5.0`)](https://github.com/monsterbag293-cloud/Antigravity-Android/releases/latest)** | `v1.5.0` (`Antigravity (Unofficial)`) | `2.43.1` | `dev.agentic.workspace` | Separate |
+| **[Stable (`v1.5.1`)](https://github.com/monsterbag293-cloud/Antigravity-Android/releases/latest)** | `v1.5.1` (`Antigravity (Unofficial)`) | `2.43.1` | `dev.agentic.workspace` | Separate |
 | **[Nightly (Preview)](https://github.com/monsterbag293-cloud/Antigravity-Android/releases/tag/nightly)** | Rolling builds (`Antigravity Nightly (Unofficial)`) | `2.43.1` (Nightly Preview) | `dev.agentic.workspace.nightly` | Separate |
 
 > [!WARNING]

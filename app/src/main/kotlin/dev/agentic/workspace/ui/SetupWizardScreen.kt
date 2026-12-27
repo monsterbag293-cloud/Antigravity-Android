@@ -1123,15 +1123,15 @@ private fun parseBinaryKeyInput(raw: String): Pair<String?, String?> {
 
 @Composable
 private fun AntigravityArchEmblem(modifier: Modifier = Modifier) {
-    val logoRes = if (isDecemberHolidaySeason()) {
-        dev.agentic.workspace.R.mipmap.ic_launcher_holiday_foreground
-    } else {
-        dev.agentic.workspace.R.mipmap.ic_launcher_foreground
+    val (logoRes, logoScale) = when (currentSeasonalTheme()) {
+        SeasonalTheme.NEW_YEAR -> dev.agentic.workspace.R.drawable.ic_antigravity_new_year to 1.32f
+        SeasonalTheme.CHRISTMAS -> dev.agentic.workspace.R.mipmap.ic_launcher_holiday_foreground to 1.45f
+        SeasonalTheme.NONE -> dev.agentic.workspace.R.mipmap.ic_launcher_foreground to 1.45f
     }
     androidx.compose.foundation.Image(
         painter = androidx.compose.ui.res.painterResource(id = logoRes),
         contentDescription = "Antigravity Logo",
         contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-        modifier = modifier.scale(1.45f)
+        modifier = modifier.scale(logoScale)
     )
 }

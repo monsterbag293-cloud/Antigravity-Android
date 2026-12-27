@@ -436,7 +436,7 @@ class MainActivity : ComponentActivity() {
     private fun syncSeasonalLauncherIcon() {
         runCatching {
             val pm = packageManager
-            val isDec = java.util.Calendar.getInstance().get(java.util.Calendar.MONTH) == java.util.Calendar.DECEMBER
+            val isDec = dev.agentic.workspace.ui.isDecemberHolidaySeason()
             val stdComp = android.content.ComponentName(packageName, "$packageName.MainActivityStandard")
             val holComp = android.content.ComponentName(packageName, "$packageName.MainActivityHoliday")
             val desiredStd = if (isDec) {

@@ -445,6 +445,7 @@ fun AppNavigationScaffold(
         }
         var showPostUpdateGitSignInDialog by androidx.compose.runtime.remember { mutableStateOf(false) }
         var requestedGitLoginReason by androidx.compose.runtime.remember { mutableStateOf<String?>(null) }
+        var isWebUiLoading by androidx.compose.runtime.remember { mutableStateOf(true) }
 
         val isSystemDark = androidx.compose.foundation.isSystemInDarkTheme()
         dev.agentic.core.designsystem.AgenticTheme(
@@ -481,6 +482,9 @@ fun AppNavigationScaffold(
                     if (!isGitAccountLinked && !showPostUpdateGitSignInDialog) {
                         requestedGitLoginReason = reason
                     }
+                },
+                onLoadingVisibilityChanged = { loading ->
+                    isWebUiLoading = loading
                 },
                 onAddForwardedPort = { port ->
                     if (port !in forwardedPorts) persistPorts(forwardedPorts + port)
@@ -620,6 +624,7 @@ fun AppNavigationScaffold(
             val showPermsPopup = false
 
             val showDeviceThemePrompt = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+                !isWebUiLoading &&
                 !deviceThemePromptShown &&
                 !defaultDeviceThemeEnabled &&
                 !showHostSettingsDialog &&
@@ -652,6 +657,7 @@ fun AppNavigationScaffold(
 
             val activeGitPromptReason = requestedGitLoginReason
             if (activeGitPromptReason != null &&
+                !isWebUiLoading &&
                 !showHostSettingsDialog &&
                 !isUpdatingBackend &&
                 !showPermsPopup &&
@@ -701,6 +707,7 @@ fun AppNavigationScaffold(
 
             val pendingAppUpdate = availableAppUpdate
             if (pendingAppUpdate != null &&
+                !isWebUiLoading &&
                 !updatePromptDismissed &&
                 !showHostSettingsDialog &&
                 !isUpdatingBackend &&
