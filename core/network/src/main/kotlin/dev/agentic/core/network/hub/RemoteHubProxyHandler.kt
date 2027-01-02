@@ -60,6 +60,7 @@ class RemoteHubProxyHandler(
     private val quotaSnapshotByGroup = ConcurrentHashMap<String, DesktopModelCatalog.ModelQuotaSnapshot>()
 
     private val terminalWorkspaceUriById = ConcurrentHashMap<String, String>()
+    private val lastLoggedSummarySizeByBackend = ConcurrentHashMap<Int, Int>()
 
     @Volatile
     private var cachedOrchestratorRoleModelIds: List<String> = emptyList()
@@ -379,7 +380,7 @@ class RemoteHubProxyHandler(
                     false
                 }
                 val (readTimeoutMs, initialTimeoutMs, maxTimeoutMs) = when {
-                    isProjectOrSummaryStream && backendId != 0 && hasCloudCache -> Triple(3500L, 1800L, 2500L)
+                    isProjectOrSummaryStream && backendId != 0 && hasCloudCache -> Triple(4500L, 2200L, 3500L)
                     isProjectOrSummaryStream && backendId != 0 -> Triple(15000L, 12000L, 14000L)
                     isProjectOrSummaryStream -> Triple(1800L, 500L, 900L)
                     else -> Triple(1200L, 120L, 300L)
@@ -416,7 +417,8 @@ class RemoteHubProxyHandler(
                                 contentType = respContentType,
                                 httpSuccess = resp.isSuccessful,
                                 initialTimeoutMs = initialTimeoutMs,
-                                maxTimeoutMs = maxTimeoutMs
+                                maxTimeoutMs = maxTimeoutMs,
+                                interFrameGraceMs = if (isProjectOrSummaryStream && backendId != 0) 350L else 20L
                             )
                         }
                     }
@@ -459,11 +461,15 @@ class RemoteHubProxyHandler(
                     else -> snapshotBytes
                 }
                 if (request.path.endsWith("/JetboxSubscribeToSummaries")) {
-                    runCatching {
-                        android.util.Log.i(
-                            "RemoteHubProxy",
-                            "JetboxSubscribeToSummaries backend=$backendId code=${response.code}->$finalStatusCode raw=${snapshotBytes.size} final=${finalSnapshotBytes.size} hasCache=$hasCachedSummaries"
-                        )
+                    // Avoid flooding logcat every poll when summaries are unchanged
+                    val prevLen = lastLoggedSummarySizeByBackend.put(backendId, finalSnapshotBytes.size)
+                    if (prevLen != finalSnapshotBytes.size || response.code != 200) {
+                        runCatching {
+                            android.util.Log.i(
+                                "RemoteHubProxy",
+                                "JetboxSubscribeToSummaries backend=$backendId code=${response.code}->$finalStatusCode raw=${snapshotBytes.size} final=${finalSnapshotBytes.size} hasCache=$hasCachedSummaries"
+                            )
+                        }
                     }
                 }
 
@@ -478,6 +484,7 @@ class RemoteHubProxyHandler(
                 val isQuotaSummary = request.path.endsWith("/RetrieveUserQuotaSummary")
                 val unaryTimeoutSec = when {
                     isQuotaSummary -> 5L
+                    request.path.endsWith("/GetUserStatus") -> 10L
                     request.path.endsWith("/GetLoadCodeAssist") -> 6L
                     request.path.endsWith("/GetTokenBase") -> 8L
                     request.path.endsWith("/ListContextProviders") ||
@@ -556,11 +563,37 @@ class RemoteHubProxyHandler(
                     val respContentType = response.header("content-type") ?: GrpcWebFrameCodec.CONTENT_TYPE_GRPC_WEB_JSON
 
                     val responseBytes = when {
-                        response.isSuccessful && request.path.endsWith("/GetUserStatus") ->
-                            transformUnaryJsonResponse(rawBytes, respContentType) { root ->
-                                val prepared = cacheAndHydrateUserStatusModels(root)
-                                DesktopModelCatalog.augmentUserStatusJson(prepared, quotaSnapshotByGroup) ?: prepared
+                        request.path.endsWith("/GetUserStatus") -> {
+                            val rcId = reqJson?.get("remoteControlInstanceId").asStrOrNull()
+                            val fallbackCfg = cachedCascadeModelConfig ?: conversationCache?.getCachedCascadeModelConfig()
+                            val resultBytes = if (response.isSuccessful) {
+                                transformUnaryJsonResponse(rawBytes, respContentType, synthesizeIfEmpty = (fallbackCfg != null)) { root ->
+                                    val prepared = cacheAndHydrateUserStatusModels(root, isRemoteControlReq = !rcId.isNullOrBlank())
+                                    DesktopModelCatalog.augmentUserStatusJson(prepared, quotaSnapshotByGroup) ?: prepared
+                                }
+                            } else if (fallbackCfg != null) {
+                                val synthesized = buildJsonObject {
+                                    put("userStatus", buildJsonObject {
+                                        put("cascadeModelConfigData", fallbackCfg)
+                                        if (!rcId.isNullOrBlank()) {
+                                            put("remoteCascadeModelConfigOverride", fallbackCfg)
+                                        }
+                                    })
+                                }
+                                val augmented = DesktopModelCatalog.augmentUserStatusJson(synthesized, quotaSnapshotByGroup) ?: synthesized
+                                val isGrpcWeb = respContentType.contains("grpc-web", ignoreCase = true) || (rawBytes.isNotEmpty() && rawBytes[0] == 0.toByte())
+                                encodeUnaryLike(augmented, isGrpcWeb)
+                            } else {
+                                rawBytes
                             }
+                            runCatching {
+                                android.util.Log.i(
+                                    "RemoteHubProxy",
+                                    "GetUserStatus code=${response.code} rcId=${rcId ?: "local"} raw=${rawBytes.size} out=${resultBytes.size} hasFallback=${fallbackCfg != null}"
+                                )
+                            }
+                            resultBytes
+                        }
 
                         request.path.endsWith("/RetrieveUserQuotaSummary") ->
                             resolveQuotaSummaryResponse(rawBytes, respContentType, response.isSuccessful)
@@ -611,8 +644,11 @@ class RemoteHubProxyHandler(
                         }
                     }
 
+                    val hasUserStatusFallback = request.path.endsWith("/GetUserStatus") &&
+                        (cachedCascadeModelConfig != null || conversationCache?.getCachedCascadeModelConfig() != null)
                     val finalStatusCode = if (
                         request.path.endsWith("/RetrieveUserQuotaSummary") ||
+                        hasUserStatusFallback ||
                         (requestedCascadeId != null && conversationCache?.isTrackedZeroProject(requestedCascadeId) == true &&
                             (request.path.endsWith("/GetCascadeTrajectory") || request.path.endsWith("/GetCascadeTrajectorySteps")))
                     ) {
@@ -761,6 +797,7 @@ class RemoteHubProxyHandler(
         el.asIntOrNull()?.let { return it }
         val str = el.asStrOrNull().orEmpty()
         return when {
+            str.contains("REMOTE_CONTROL", ignoreCase = true) || str == "4" -> 4
             str.contains("ENTERPRISE", ignoreCase = true) || str == "3" -> 3
             str.contains("REMOTE", ignoreCase = true) || str.contains("CLOUD", ignoreCase = true) || str == "2" -> 2
             else -> 0
@@ -835,9 +872,9 @@ class RemoteHubProxyHandler(
             .orEmpty()
     }
 
-    private fun cacheAndHydrateUserStatusModels(root: JsonObject): JsonObject {
-        val userStatus = root["userStatus"].asObjOrNull() ?: return root
-        val cascadeConfig = userStatus["cascadeModelConfigData"].asObjOrNull()
+    private fun cacheAndHydrateUserStatusModels(root: JsonObject, isRemoteControlReq: Boolean = false): JsonObject {
+        val userStatus = root["userStatus"].asObjOrNull()
+        val cascadeConfig = userStatus?.get("cascadeModelConfigData").asObjOrNull()
         val liveConfigs = cascadeConfig?.get("clientModelConfigs").asArrOrNull()
         if (cascadeConfig != null && (liveConfigs?.size ?: 0) >= 3) {
             cachedCascadeModelConfig = cascadeConfig
@@ -851,16 +888,28 @@ class RemoteHubProxyHandler(
         val fallbackConfig = cachedCascadeModelConfig ?: conversationCache?.getCachedCascadeModelConfig()
             ?: return root
         val updatedUserStatus = buildJsonObject {
-            userStatus.forEach { (k, v) ->
-                if (k == "cascadeModelConfigData") put(k, fallbackConfig) else put(k, v)
+            userStatus?.forEach { (k, v) ->
+                if (k == "cascadeModelConfigData") {
+                    put(k, fallbackConfig)
+                } else if (k == "remoteCascadeModelConfigOverride" && isRemoteControlReq) {
+                    put(k, fallbackConfig)
+                } else {
+                    put(k, v)
+                }
             }
-            if (!userStatus.containsKey("cascadeModelConfigData")) {
+            if (userStatus == null || !userStatus.containsKey("cascadeModelConfigData")) {
                 put("cascadeModelConfigData", fallbackConfig)
+            }
+            if (isRemoteControlReq && (userStatus == null || !userStatus.containsKey("remoteCascadeModelConfigOverride"))) {
+                put("remoteCascadeModelConfigOverride", fallbackConfig)
             }
         }
         return buildJsonObject {
             root.forEach { (k, v) ->
                 if (k == "userStatus") put(k, updatedUserStatus) else put(k, v)
+            }
+            if (!root.containsKey("userStatus")) {
+                put("userStatus", updatedUserStatus)
             }
         }
     }
@@ -952,7 +1001,9 @@ class RemoteHubProxyHandler(
         backendId: Int = 0
     ): ByteArray {
         val cache = conversationCache ?: return rawBytes
-        return transformUnaryJsonResponse(rawBytes, contentType, synthesizeIfEmpty = true) { root ->
+        // Merge ALL decoded stream frames (remote/cloud backend=2 can emit one frame per paired computer/peer;
+        // taking only the first frame previously dropped other peers' conversations).
+        return transformMergedSummariesStreamResponse(rawBytes, contentType, synthesizeIfEmpty = true) { root ->
             val updates = root["updates"].asObjOrNull()
             val effective = if (updates == null || updates.isEmpty()) {
                 cache.getCachedAllSummariesMap(backendId) ?: (updates ?: JsonObject(emptyMap()))
@@ -963,7 +1014,12 @@ class RemoteHubProxyHandler(
                     cache.removeZeroProjectEntries(updates.keys)
                 }
                 cache.cacheAllSummariesMap(updates, backendId)
-                updates
+                // Return the merged backend map (for backend=2 this preserves peer summaries when only one peer updated)
+                if (backendId != 0) {
+                    cache.getCachedAllSummariesMap(backendId) ?: updates
+                } else {
+                    updates
+                }
             }
             val merged = if (includeZeroProjectCache) {
                 val cloudMap = cache.getCachedAllSummariesMap(2)
@@ -1296,7 +1352,8 @@ class RemoteHubProxyHandler(
         contentType: String,
         httpSuccess: Boolean,
         initialTimeoutMs: Long = 120L,
-        maxTimeoutMs: Long = 300L
+        maxTimeoutMs: Long = 300L,
+        interFrameGraceMs: Long = 20L
     ): ByteArray = readFramedSnapshotInternal(
         input = input,
         call = call,
@@ -1304,7 +1361,8 @@ class RemoteHubProxyHandler(
         httpSuccess = httpSuccess,
         initialTimeoutMs = initialTimeoutMs,
         maxTimeoutMs = maxTimeoutMs,
-        agentStateMode = false
+        agentStateMode = false,
+        interFrameGraceMs = interFrameGraceMs
     )
 
     private suspend fun readAgentStateStreamSnapshot(
@@ -1319,7 +1377,8 @@ class RemoteHubProxyHandler(
         httpSuccess = httpSuccess,
         initialTimeoutMs = 2000L,
         maxTimeoutMs = 2200L,
-        agentStateMode = true
+        agentStateMode = true,
+        interFrameGraceMs = 20L
     )
 
     private suspend fun readFramedSnapshotInternal(
@@ -1329,7 +1388,8 @@ class RemoteHubProxyHandler(
         httpSuccess: Boolean,
         initialTimeoutMs: Long,
         maxTimeoutMs: Long,
-        agentStateMode: Boolean
+        agentStateMode: Boolean,
+        interFrameGraceMs: Long = 20L
     ): ByteArray = coroutineScope {
         val isGrpcWeb = contentType.contains("grpc-web", ignoreCase = true)
         val isConnectStream = contentType.contains("connect+", ignoreCase = true)
@@ -1357,7 +1417,7 @@ class RemoteHubProxyHandler(
                         (now - lastFrameAtMs.get() >= 200L) || (now - firstAt >= 1800L)
                     }
                 } else {
-                    (now - lastFrameAtMs.get() >= 20L) || (now - startMs >= maxTimeoutMs)
+                    (now - lastFrameAtMs.get() >= interFrameGraceMs) || (now - startMs >= maxTimeoutMs)
                 }
                 if (shouldCancel) {
                     call.cancel()
@@ -1485,6 +1545,65 @@ class RemoteHubProxyHandler(
             out.toByteArray()
         } else {
             GrpcWebFrameCodec.encodeUnaryResponse(obj.toString())
+        }
+    }
+
+    /**
+     * Decodes ALL data frames in a framed stream response (Connect+ JSON or gRPC-Web JSON),
+     * merges their `updates` maps in arrival order, applies [transform], and re-encodes as a
+     * single frame. Prevents dropping summaries from secondary remote peers/computers.
+     */
+    private inline fun transformMergedSummariesStreamResponse(
+        rawBytes: ByteArray,
+        contentType: String,
+        synthesizeIfEmpty: Boolean = false,
+        transform: (JsonObject) -> JsonObject?
+    ): ByteArray {
+        if (rawBytes.isEmpty() && !synthesizeIfEmpty) return rawBytes
+        return try {
+            val isConnectStream = contentType.contains("connect+", ignoreCase = true)
+            val isGrpcWeb = !isConnectStream &&
+                (contentType.contains("grpc-web", ignoreCase = true) || (rawBytes.isNotEmpty() && rawBytes[0] == 0.toByte()))
+            val root = if (isConnectStream || isGrpcWeb) {
+                val frames = if (rawBytes.isNotEmpty()) GrpcWebFrameCodec.decodeFrames(rawBytes) else emptyList()
+                val dataFrames = frames.filter { frame ->
+                    if (isConnectStream) (frame.flags and 0x02) == 0 else !frame.isTrailer
+                }
+                if (dataFrames.isEmpty()) {
+                    if (!synthesizeIfEmpty) return rawBytes
+                    JsonObject(emptyMap())
+                } else {
+                    var lastObj: JsonObject? = null
+                    val mergedUpdates = LinkedHashMap<String, JsonElement>()
+                    for (df in dataFrames) {
+                        val obj = runCatching { json.parseToJsonElement(df.utf8Text).asObjOrNull() }.getOrNull() ?: continue
+                        lastObj = obj
+                        obj["updates"].asObjOrNull()?.forEach { (k, v) -> mergedUpdates[k] = v }
+                    }
+                    val base = lastObj ?: return rawBytes
+                    if (mergedUpdates.isEmpty()) {
+                        base
+                    } else {
+                        buildJsonObject {
+                            base.forEach { (k, v) ->
+                                if (k != "updates") put(k, v)
+                            }
+                            put("updates", JsonObject(mergedUpdates))
+                        }
+                    }
+                }
+            } else {
+                val jsonText = if (rawBytes.isEmpty()) "{}" else rawBytes.toString(Charsets.UTF_8)
+                json.parseToJsonElement(jsonText).asObjOrNull() ?: return rawBytes
+            }
+            val updatedRoot = transform(root) ?: return rawBytes
+            when {
+                isConnectStream -> encodeStreamSingleMessage(updatedRoot, isConnectStream = true)
+                isGrpcWeb -> GrpcWebFrameCodec.encodeUnaryResponse(updatedRoot.toString())
+                else -> updatedRoot.toString().toByteArray(Charsets.UTF_8)
+            }
+        } catch (_: Exception) {
+            rawBytes
         }
     }
 

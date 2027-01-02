@@ -9,7 +9,14 @@ import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import dev.agentic.core.data.InMemoryConversationRepository
 import dev.agentic.core.data.InMemoryProjectRepository
@@ -339,9 +346,42 @@ class MainActivity : ComponentActivity() {
             AgenticTheme {
                 val isBundleReady by isBundleReadyState
                 if (!isBundleReady) {
-                    dev.agentic.workspace.ui.SettingThingsUpLoadingScreen(
-                        state = LocalBackendLifecycleManager.LocalBackendState.Starting("Preparing Antigravity workspace...")
-                    )
+                    // Unified splash matching JetskiWebViewHost's loading screen so there is no jarring double-splash jump.
+                    androidx.compose.foundation.layout.Box(
+                        modifier = androidx.compose.ui.Modifier
+                            .fillMaxSize()
+                            .background(androidx.compose.ui.graphics.Color(0xFF000000))
+                    ) {
+                        dev.agentic.workspace.ui.DecemberHolidayOverlay(modifier = androidx.compose.ui.Modifier.fillMaxSize())
+                        androidx.compose.foundation.layout.Column(
+                            horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+                            modifier = androidx.compose.ui.Modifier
+                                .align(androidx.compose.ui.Alignment.Center)
+                                .padding(horizontal = 32.dp)
+                        ) {
+                            val (bootLogoRes, bootLogoScale) = when (dev.agentic.workspace.ui.currentSeasonalTheme()) {
+                                dev.agentic.workspace.ui.SeasonalTheme.NEW_YEAR -> R.drawable.ic_antigravity_new_year to 1.32f
+                                dev.agentic.workspace.ui.SeasonalTheme.CHRISTMAS -> R.mipmap.ic_launcher_holiday_foreground to 1.45f
+                                dev.agentic.workspace.ui.SeasonalTheme.NONE -> R.mipmap.ic_launcher_foreground to 1.45f
+                            }
+                            androidx.compose.foundation.Image(
+                                painter = androidx.compose.ui.res.painterResource(id = bootLogoRes),
+                                contentDescription = "Antigravity Logo",
+                                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                                modifier = androidx.compose.ui.Modifier
+                                    .size(64.dp)
+                                    .scale(bootLogoScale)
+                            )
+                            androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.height(10.dp))
+                            androidx.compose.material3.Text(
+                                text = "ANTIGRAVITY",
+                                style = androidx.compose.material3.MaterialTheme.typography.headlineMedium.copy(
+                                    letterSpacing = androidx.compose.ui.unit.TextUnit(4.5f, androidx.compose.ui.unit.TextUnitType.Sp)
+                                ),
+                                color = androidx.compose.ui.graphics.Color.White
+                            )
+                        }
+                    }
                 } else {
                     AppNavigationScaffold(
                         projectRepository = projectRepository,
@@ -392,6 +432,24 @@ class MainActivity : ComponentActivity() {
             Log.i(TAG, "Antigravity deep-link query parameter keys: $queryKeys")
             pendingDeepLink = fullUri
             deepLinkFlow.tryEmit(fullUri)
+        } else if (
+            (uri.scheme.equals("https", ignoreCase = true) || uri.scheme.equals("http", ignoreCase = true)) &&
+            uri.host.equals("antigravity.google.com", ignoreCase = true) &&
+            uri.path?.startsWith("/r/") == true
+        ) {
+            Log.i(TAG, "Received Remote Control link: ${uri.path}")
+            pendingDeepLink = fullUri
+            deepLinkFlow.tryEmit(fullUri)
+        } else if (
+            uri.host.equals("accounts.google.com", ignoreCase = true) &&
+            uri.path?.contains("AccountChooser", ignoreCase = true) == true
+        ) {
+            val cont = uri.getQueryParameter("continue")
+            if (!cont.isNullOrBlank() && cont.startsWith("https://antigravity.google.com/r/")) {
+                Log.i(TAG, "Unwrapped Remote Control AccountChooser link")
+                pendingDeepLink = cont
+                deepLinkFlow.tryEmit(cont)
+            }
         }
     }
 
@@ -436,23 +494,40 @@ class MainActivity : ComponentActivity() {
     private fun syncSeasonalLauncherIcon() {
         runCatching {
             val pm = packageManager
-            val isDec = dev.agentic.workspace.ui.isDecemberHolidaySeason()
+            val theme = dev.agentic.workspace.ui.currentSeasonalTheme()
             val stdComp = android.content.ComponentName(packageName, "$packageName.MainActivityStandard")
             val holComp = android.content.ComponentName(packageName, "$packageName.MainActivityHoliday")
-            val desiredStd = if (isDec) {
-                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-            } else {
-                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-            }
-            val desiredHol = if (isDec) {
+            val nyComp = android.content.ComponentName(packageName, "$packageName.MainActivityNewYear")
+            val desiredStd = if (theme == dev.agentic.workspace.ui.SeasonalTheme.NONE) {
                 android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
             } else {
                 android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED
             }
-            if (pm.getComponentEnabledSetting(holComp) != desiredHol) {
+            val desiredHol = if (theme == dev.agentic.workspace.ui.SeasonalTheme.CHRISTMAS) {
+                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            } else {
+                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            }
+            val desiredNy = if (theme == dev.agentic.workspace.ui.SeasonalTheme.NEW_YEAR) {
+                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            } else {
+                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            }
+            // Enable the target alias BEFORE disabling others so the launcher never loses the shortcut briefly.
+            if (theme == dev.agentic.workspace.ui.SeasonalTheme.NEW_YEAR && pm.getComponentEnabledSetting(nyComp) != desiredNy) {
+                pm.setComponentEnabledSetting(nyComp, desiredNy, android.content.pm.PackageManager.DONT_KILL_APP)
+            } else if (theme == dev.agentic.workspace.ui.SeasonalTheme.CHRISTMAS && pm.getComponentEnabledSetting(holComp) != desiredHol) {
+                pm.setComponentEnabledSetting(holComp, desiredHol, android.content.pm.PackageManager.DONT_KILL_APP)
+            } else if (theme == dev.agentic.workspace.ui.SeasonalTheme.NONE && pm.getComponentEnabledSetting(stdComp) != desiredStd) {
+                pm.setComponentEnabledSetting(stdComp, desiredStd, android.content.pm.PackageManager.DONT_KILL_APP)
+            }
+            if (theme != dev.agentic.workspace.ui.SeasonalTheme.CHRISTMAS && pm.getComponentEnabledSetting(holComp) != desiredHol) {
                 pm.setComponentEnabledSetting(holComp, desiredHol, android.content.pm.PackageManager.DONT_KILL_APP)
             }
-            if (pm.getComponentEnabledSetting(stdComp) != desiredStd) {
+            if (theme != dev.agentic.workspace.ui.SeasonalTheme.NEW_YEAR && pm.getComponentEnabledSetting(nyComp) != desiredNy) {
+                pm.setComponentEnabledSetting(nyComp, desiredNy, android.content.pm.PackageManager.DONT_KILL_APP)
+            }
+            if (theme != dev.agentic.workspace.ui.SeasonalTheme.NONE && pm.getComponentEnabledSetting(stdComp) != desiredStd) {
                 pm.setComponentEnabledSetting(stdComp, desiredStd, android.content.pm.PackageManager.DONT_KILL_APP)
             }
         }

@@ -539,6 +539,9 @@ fun JetskiWebViewHost(
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
             setBackgroundColor(JETBOX_DARK_BG_COLOR)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                runCatching { setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false) }
+            }
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
@@ -739,16 +742,21 @@ fun JetskiWebViewHost(
                         return modified
                     }
 
+                    private val nativeStorageLock = Any()
+                    @Volatile
+                    private var cachedNativeStorageRaw: String? = null
+
                     @JavascriptInterface
-                    fun nativeStorageGetItems(): String {
+                    fun nativeStorageGetItems(): String = synchronized(nativeStorageLock) {
+                        cachedNativeStorageRaw?.let { return@synchronized it }
                         val storageFile = File(context.filesDir, "app_storage.json")
-                        return if (storageFile.exists()) {
+                        val result = if (storageFile.exists()) {
                             try {
                                 val raw = storageFile.readText()
-                                val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return raw
+                                val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return@synchronized raw
                                 if (sanitizeAppStorageJson(obj, isInitialRead = true)) {
                                     val cleaned = obj.toString(2)
-                                    runCatching { storageFile.writeText(cleaned) }
+                                    writeNativeStorageAtomic(storageFile, cleaned)
                                     cleaned
                                 } else {
                                     raw
@@ -759,14 +767,28 @@ fun JetskiWebViewHost(
                         } else {
                             "{}"
                         }
+                        cachedNativeStorageRaw = result
+                        result
                     }
 
                     @JavascriptInterface
-                    fun nativeStorageUpdateItems(changesJson: String) {
+                    fun nativeStorageUpdateItems(changesJson: String) = synchronized(nativeStorageLock) {
                         try {
                             val storageFile = File(context.filesDir, "app_storage.json")
-                            val currentObj = if (storageFile.exists()) {
-                                try { JSONObject(storageFile.readText()) } catch (_: Exception) { JSONObject() }
+                            val baseRaw = cachedNativeStorageRaw ?: if (storageFile.exists()) {
+                                runCatching { storageFile.readText() }.getOrNull()
+                            } else {
+                                null
+                            }
+                            val currentObj = if (!baseRaw.isNullOrBlank()) {
+                                try {
+                                    JSONObject(baseRaw)
+                                } catch (_: Exception) {
+                                    // Never silently wipe settings on a transient read error; try backup file first.
+                                    val bak = File(context.filesDir, "app_storage.json.bak")
+                                    if (bak.exists()) runCatching { JSONObject(bak.readText()) }.getOrNull() ?: JSONObject()
+                                    else JSONObject()
+                                }
                             } else {
                                 JSONObject()
                             }
@@ -781,9 +803,26 @@ fun JetskiWebViewHost(
                                 }
                             }
                             sanitizeAppStorageJson(currentObj, isInitialRead = false)
-                            storageFile.writeText(currentObj.toString(2))
+                            val encoded = currentObj.toString(2)
+                            cachedNativeStorageRaw = encoded
+                            writeNativeStorageAtomic(storageFile, encoded)
                         } catch (e: Exception) {
                             Log.w("JetskiWebViewHost", "Failed to update nativeStorage: ${e.message}")
+                        }
+                    }
+
+                    private fun writeNativeStorageAtomic(storageFile: File, content: String) {
+                        runCatching {
+                            val parent = storageFile.parentFile ?: return
+                            if (storageFile.exists() && storageFile.length() > 2L) {
+                                runCatching { storageFile.copyTo(File(parent, "app_storage.json.bak"), overwrite = true) }
+                            }
+                            val tmp = File(parent, "app_storage.json.tmp")
+                            tmp.writeText(content, Charsets.UTF_8)
+                            if (!tmp.renameTo(storageFile)) {
+                                storageFile.writeText(content, Charsets.UTF_8)
+                                tmp.delete()
+                            }
                         }
                     }
 
@@ -1472,6 +1511,8 @@ fun JetskiWebViewHost(
                 if (!request.isForMainFrame) return false
                 val isAppOrigin = reqUrl.startsWith(requestInterceptor.virtualOrigin) ||
                     (!remoteHostUrl.isNullOrBlank() && reqUrl.startsWith(remoteHostUrl.trim().substringBefore('/', remoteHostUrl.trim()))) ||
+                    reqUrl.startsWith("https://antigravity.google.com/r/") ||
+                    reqUrl.startsWith("http://antigravity.google.com/r/") ||
                     reqUrl.startsWith("http://127.0.0.1") ||
                     reqUrl.startsWith("http://localhost")
                 if (isAppOrigin) return false
@@ -1773,18 +1814,23 @@ fun JetskiWebViewHost(
         )
     }
 
-    // Forward incoming antigravity:// deep links (e.g. customization OAuth callbacks) to Jetski Web
+    // Forward incoming antigravity:// deep links and https://antigravity.google.com/r/* Remote Control links
     androidx.compose.runtime.LaunchedEffect(webView) {
         dev.agentic.workspace.MainActivity.deepLinkFlow.collect { url ->
             if (url.isNotBlank()) {
-                if (!isPageLoading && decoratorActive) {
+                if (url.startsWith("https://antigravity.google.com/r/") || url.startsWith("http://antigravity.google.com/r/")) {
                     dev.agentic.workspace.MainActivity.pendingDeepLink = null
+                    webView.loadUrl(url)
+                } else {
+                    if (!isPageLoading && decoratorActive) {
+                        dev.agentic.workspace.MainActivity.pendingDeepLink = null
+                    }
+                    webView.evaluateJavascript(
+                        "window.__dispatchDeepLink?.(${JSONObject.quote(url)});" +
+                            "window.dispatchEvent?.(new CustomEvent('antigravity:auth-changed'));",
+                        null
+                    )
                 }
-                webView.evaluateJavascript(
-                    "window.__dispatchDeepLink?.(${JSONObject.quote(url)});" +
-                        "window.dispatchEvent?.(new CustomEvent('antigravity:auth-changed'));",
-                    null
-                )
             }
         }
     }
