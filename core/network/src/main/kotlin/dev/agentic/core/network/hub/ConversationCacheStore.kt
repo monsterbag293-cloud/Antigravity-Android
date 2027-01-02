@@ -508,8 +508,13 @@ class ConversationCacheStore(
                         }
                     }
                 } else {
-                    // For cloud backend (2), live non-empty snapshot is authoritative so deleted/moved chats don't linger
-                    summariesMap.forEach { (k, v) -> if (k !in state.deletedIds) put(k, v) }
+                    // For remote/cloud backend (2/4), merge with previous map in SORTED key order so:
+                    // 1) an incremental update from one paired computer doesn't wipe another peer's chats, and
+                    // 2) alternating peer arrival order never changes JSON equality or thrashes persistToDisk().
+                    val combined = java.util.TreeMap<String, JsonElement>()
+                    prevMap?.forEach { (k, v) -> if (k !in state.deletedIds) combined[k] = v }
+                    summariesMap.forEach { (k, v) -> if (k !in state.deletedIds) combined[k] = v }
+                    combined.forEach { (k, v) -> put(k, v) }
                 }
             }
             val encoded = merged.toString()

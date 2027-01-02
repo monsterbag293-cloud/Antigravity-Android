@@ -76,8 +76,8 @@ private data class FireworkSeed(
 /**
  * Resolves the active seasonal theme from the current device date:
  * - Dec 1 – Dec 28: [SeasonalTheme.CHRISTMAS] (snow, presents, Santa-hat logo)
- * - Dec 29 – Jan 4: [SeasonalTheme.NEW_YEAR] (twinkling stars, occasional sleek fireworks, gold party-hat logo)
- * - Jan 5 – Nov 30: [SeasonalTheme.NONE] (standard logo, no seasonal effects)
+ * - Dec 29 – Jan 7: [SeasonalTheme.NEW_YEAR] (twinkling stars, occasional sleek fireworks, gold party-hat logo)
+ * - Jan 8 – Nov 30: [SeasonalTheme.NONE] (standard logo, no seasonal effects)
  */
 fun currentSeasonalTheme(calendar: Calendar = Calendar.getInstance()): SeasonalTheme {
     if (FORCE_NEW_YEAR_PREVIEW) return SeasonalTheme.NEW_YEAR
@@ -85,7 +85,7 @@ fun currentSeasonalTheme(calendar: Calendar = Calendar.getInstance()): SeasonalT
     val day = calendar.get(Calendar.DAY_OF_MONTH)
     return when {
         month == Calendar.DECEMBER && day <= 28 -> SeasonalTheme.CHRISTMAS
-        (month == Calendar.DECEMBER && day >= 29) || (month == Calendar.JANUARY && day <= 4) -> SeasonalTheme.NEW_YEAR
+        (month == Calendar.DECEMBER && day >= 29) || (month == Calendar.JANUARY && day <= 7) -> SeasonalTheme.NEW_YEAR
         else -> SeasonalTheme.NONE
     }
 }
@@ -97,8 +97,8 @@ fun isNewYearSeason(): Boolean = currentSeasonalTheme() == SeasonalTheme.NEW_YEA
 /**
  * Seasonal background overlay for Setup Wizard and Loading screens.
  * - Dec 1 – Dec 28: gentle snowfall + bottom presents
- * - Dec 29 – Jan 4: subtle starfield + occasional sleek gold/silver fireworks (no presents)
- * - Jan 5 – Nov 30: nothing rendered
+ * - Dec 29 – Jan 7: subtle starfield + occasional sleek gold/silver fireworks (no presents)
+ * - Jan 8 – Nov 30: nothing rendered
  */
 @Composable
 fun DecemberHolidayOverlay(modifier: Modifier = Modifier.fillMaxSize()) {

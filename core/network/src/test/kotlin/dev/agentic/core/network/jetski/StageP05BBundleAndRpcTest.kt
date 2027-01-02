@@ -496,7 +496,7 @@ class StageP05BBundleAndRpcTest {
             assertTrue("chevron should include data-agy-submenu-arrow", patched.contains("""{"data-agy-submenu-arrow":"1""""))
             assertTrue("orchestratorModel gate should be visible", patched.contains("""yae={feature:{visible:!0},applyAll:[{runtimeGating:{customFlag:"enable-orchestrator-model-selection"}"""))
             assertTrue("avatarSpacer should be disabled on mobile", patched.contains("avatarSpacer:{feature:!1}"))
-            assertTrue("appVersion should be overridden to 1.5.1", patched.contains("""appVersion:"1.5.1""""))
+            assertTrue("appVersion should be overridden to 1.5.2", patched.contains("""appVersion:"1.5.2""""))
             assertTrue("productSkin should seed to Software Engineering (1)", patched.contains("Z7e(b,1)"))
             val servedEn = bundle.serveAsset("/i18n/en.json", JetskiAppConfig(csrfToken = "csrf"))!!
                 .bytes.toString(Charsets.UTF_8)

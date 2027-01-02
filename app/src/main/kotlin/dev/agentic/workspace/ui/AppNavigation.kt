@@ -1481,10 +1481,10 @@ fun SettingThingsUpLoadingScreen(
                 .align(Alignment.Center)
                 .padding(horizontal = 32.dp)
         ) {
-            val loadingLogoRes = if (isDecemberHolidaySeason()) {
-                dev.agentic.workspace.R.mipmap.ic_launcher_holiday_foreground
-            } else {
-                dev.agentic.workspace.R.mipmap.ic_launcher_foreground
+            val (loadingLogoRes, loadingLogoScale) = when (currentSeasonalTheme()) {
+                SeasonalTheme.NEW_YEAR -> dev.agentic.workspace.R.drawable.ic_antigravity_new_year to 1.32f
+                SeasonalTheme.CHRISTMAS -> dev.agentic.workspace.R.mipmap.ic_launcher_holiday_foreground to 1.45f
+                SeasonalTheme.NONE -> dev.agentic.workspace.R.mipmap.ic_launcher_foreground to 1.45f
             }
             androidx.compose.foundation.Image(
                 painter = androidx.compose.ui.res.painterResource(id = loadingLogoRes),
@@ -1492,7 +1492,7 @@ fun SettingThingsUpLoadingScreen(
                 contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                 modifier = Modifier
                     .size(64.dp)
-                    .scale(1.45f)
+                    .scale(loadingLogoScale)
             )
             Spacer(modifier = Modifier.height(10.dp))
             Text(

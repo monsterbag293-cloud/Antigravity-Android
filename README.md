@@ -24,7 +24,7 @@
 An unofficial native Android port and mobile compatibility runtime for **Google Antigravity**, running Antigravity's autonomous agent environment and workspace directly on Android phones and tablets.
 
 
-> **Latest Stable Release:** `v1.5.1` (Antigravity `2.43.1`) · **Nightly:** `Antigravity Nightly (Unofficial)` (installs side-by-side)
+> **Latest Stable Release:** `v1.5.2` (Antigravity `2.43.1`) · **Nightly:** `Antigravity Nightly (Unofficial)` (installs side-by-side)
 
 ---
 
@@ -37,7 +37,7 @@ An unofficial native Android port and mobile compatibility runtime for **Google 
 
 | Channel | Android App | Antigravity Runtime | Package ID | App Data & PRoot |
 |---|---|---|---|---|
-| **[Stable (`v1.5.1`)](https://github.com/monsterbag293-cloud/Antigravity-Android/releases/latest)** | `v1.5.1` (`Antigravity (Unofficial)`) | `2.43.1` | `dev.agentic.workspace` | Separate |
+| **[Stable (`v1.5.2`)](https://github.com/monsterbag293-cloud/Antigravity-Android/releases/latest)** | `v1.5.2` (`Antigravity (Unofficial)`) | `2.43.1` | `dev.agentic.workspace` | Separate |
 | **[Nightly (Preview)](https://github.com/monsterbag293-cloud/Antigravity-Android/releases/tag/nightly)** | Rolling builds (`Antigravity Nightly (Unofficial)`) | `2.43.1` (Nightly Preview) | `dev.agentic.workspace.nightly` | Separate |
 
 > [!WARNING]
@@ -65,7 +65,7 @@ An unofficial native Android port and mobile compatibility runtime for **Google 
 - **Mobile-First Workspace & Gestures:** Smooth finger-tracked sidebar drawer, always-visible **Add Project (`Folder+`)**, **Host** settings button beside **Settings**, **Software Engineering** default layout, `"This Device"` localization, native voice dictation (`SpeechRecognizer`), launcher shortcuts, and automatic Phone/Tablet layout switching.
 - **Swarm & Automations Support:** Full Swarm sidecar UI, persistent scheduled automations with conversation reuse, and rich Android notifications showing the assistant's response.
 - **In-App Stable & Nightly Updater:** Switch between Stable and Nightly channels in Host Settings with SHA-256 verified downloads, commit changelog summaries, and one-tap **Switch to / Install Latest Stable** recovery.
-- **Fluid Popups & Seasonal Touches:** Unified `AntigravityModalDialog` with spring buttons, optional home-screen shortcut, and automatic Dec 1–31 holiday touches (and seasonal README/launcher icons).
+- **Fluid Popups & Seasonal Touches:** Unified `AntigravityModalDialog` with spring buttons, optional home-screen shortcut, and automatic seasonal themes (Dec 1–28 Christmas, Dec 29–Jan 7 New Year 2027, Jan 8+ standard — including README & launcher icons).
 - **ARMv8.0 Compatibility Mode (QEMU):** Bundles `libqemu-aarch64.so` (with automatic `SIGILL` fallback and a manual Host Settings toggle) to help older ARMv8.0 devices lacking LSE atomics run the standalone backend (compatibility varies by device).
 - **Plugins, Skills & Customizations:** Remote HTTP/SSE MCP servers, skills, and Chrome Custom Tab OAuth flows — see [PLUGIN_COMPATIBILITY.md](PLUGIN_COMPATIBILITY.md) for PRoot limitations.
 - **Performance & System Integrations:** 64 KB chunked chat sync (helps prevent large-chat `OutOfMemoryError` crashes), WAL-safe SQLite snapshotting, WebView memory-trim handling, Quick Settings tile, Share Sheet (`ACTION_SEND`) receiver, and optional Biometric app lock.

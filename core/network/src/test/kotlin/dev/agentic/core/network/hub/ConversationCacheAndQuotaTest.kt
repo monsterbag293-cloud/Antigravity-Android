@@ -824,4 +824,113 @@ class ConversationCacheAndQuotaTest {
                 dir.deleteRecursively()
             }
         }
+
+    @Test
+    fun `JetboxSubscribeToSummaries merges multiple remote frames and preserves peers on delta updates`() = runBlocking {
+        val dir = kotlin.io.path.createTempDirectory("agy_issue11_multiframe_test").toFile()
+        val server = ServerSocket(0, 10, java.net.InetAddress.getByName("127.0.0.1"))
+        val requestCount = java.util.concurrent.atomic.AtomicInteger(0)
+        val serverThread = Thread {
+            try {
+                while (!server.isClosed) {
+                    val sock = try { server.accept() } catch (_: Exception) { break }
+                    Thread {
+                        try {
+                            sock.use { s ->
+                                val reader = java.io.BufferedReader(java.io.InputStreamReader(s.getInputStream()))
+                                val reqLine = reader.readLine().orEmpty()
+                                var line: String?
+                                var contentLen = 0
+                                while (reader.readLine().also { line = it } != null && line!!.isNotEmpty()) {
+                                    if (line!!.lowercase().startsWith("content-length:")) {
+                                        contentLen = line!!.substringAfter(":").trim().toInt()
+                                    }
+                                }
+                                if (contentLen > 0) {
+                                    val chars = CharArray(contentLen)
+                                    var off = 0
+                                    while (off < contentLen) {
+                                        val n = reader.read(chars, off, contentLen - off)
+                                        if (n <= 0) break
+                                        off += n
+                                    }
+                                }
+                                val isSummaries = reqLine.contains("JetboxSubscribeToSummaries")
+                                val body: ByteArray = if (!isSummaries) {
+                                    "{}".toByteArray(Charsets.UTF_8)
+                                } else {
+                                    val callNum = requestCount.incrementAndGet()
+                                    if (callNum == 1) {
+                                        val f1 = GrpcWebFrameCodec.encodeDataFrame(
+                                            """{"updates":{"conv-peer-1":{"summary":"Peer 1 Chat","trajectoryMetadata":{"projectId":"proj-desktop-1"}}}}"""
+                                        )
+                                        val f2 = GrpcWebFrameCodec.encodeDataFrame(
+                                            """{"updates":{"conv-peer-2":{"summary":"Peer 2 Chat","trajectoryMetadata":{"projectId":"proj-desktop-2"}}}}"""
+                                        )
+                                        val tr = GrpcWebFrameCodec.encodeTrailerFrame(GrpcStatus.OK)
+                                        f1 + f2 + tr
+                                    } else {
+                                        val f1 = GrpcWebFrameCodec.encodeDataFrame(
+                                            """{"updates":{"conv-peer-1":{"summary":"Peer 1 Chat Updated","trajectoryMetadata":{"projectId":"proj-desktop-1"}}}}"""
+                                        )
+                                        val tr = GrpcWebFrameCodec.encodeTrailerFrame(GrpcStatus.OK)
+                                        f1 + tr
+                                    }
+                                }
+                                val out = s.getOutputStream()
+                                val ct = if (isSummaries) "application/grpc-web+json" else "application/json"
+                                val hdr = "HTTP/1.1 200 OK\r\n" +
+                                    "Content-Type: $ct\r\n" +
+                                    "Content-Length: ${body.size}\r\n" +
+                                    "Connection: close\r\n\r\n"
+                                out.write(hdr.toByteArray(Charsets.US_ASCII))
+                                out.write(body)
+                                out.flush()
+                            }
+                        } catch (_: Exception) {
+                        }
+                    }.start()
+                }
+            } catch (_: Exception) {}
+        }
+        serverThread.isDaemon = true
+        serverThread.start()
+        try {
+            val connMgr = RemoteHubConnectionManager()
+            val connRes = connMgr.connect(
+                DesktopHubConfig(host = "127.0.0.1", port = server.localPort, csrfToken = "test-token", useTls = false)
+            )
+            assertTrue("Expected connect to succeed", connRes.isSuccess)
+            val cache = ConversationCacheStore(File(dir, "cache.json"))
+            val proxy = RemoteHubProxyHandler(connMgr, conversationCache = cache)
+
+            val resp1 = proxy.relayRequest(
+                GrpcWebHttpRequest(
+                    path = "/exa.language_server_pb.LanguageServerService/JetboxSubscribeToSummaries",
+                    headers = mapOf("Content-Type" to "application/grpc-web+json"),
+                    body = GrpcWebFrameCodec.encodeDataFrame("""{"backend":2}""")
+                )
+            )
+            val frames1 = GrpcWebFrameCodec.decodeFrames(resp1.body)
+            val text1 = frames1.filter { !it.isTrailer }.joinToString("") { it.utf8Text }
+            assertTrue("Expected peer 1 conversation in merged response", text1.contains("conv-peer-1"))
+            assertTrue("Expected peer 2 conversation in merged response", text1.contains("conv-peer-2"))
+
+            // Second call returns only peer 1 update; peer 2 MUST remain cached & returned.
+            val resp2 = proxy.relayRequest(
+                GrpcWebHttpRequest(
+                    path = "/exa.language_server_pb.LanguageServerService/JetboxSubscribeToSummaries",
+                    headers = mapOf("Content-Type" to "application/grpc-web+json"),
+                    body = GrpcWebFrameCodec.encodeDataFrame("""{"backend":2}""")
+                )
+            )
+            val frames2 = GrpcWebFrameCodec.decodeFrames(resp2.body)
+            val text2 = frames2.filter { !it.isTrailer }.joinToString("") { it.utf8Text }
+            assertTrue("Expected updated peer 1 summary", text2.contains("Peer 1 Chat Updated"))
+            assertTrue("Expected peer 2 summary to be preserved across delta update", text2.contains("conv-peer-2"))
+        } finally {
+            server.close()
+            dir.deleteRecursively()
+        }
+    }
 }

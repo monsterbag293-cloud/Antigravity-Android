@@ -3,7 +3,8 @@ name: Seasonal README Logo Switcher
 on:
   schedule:
     - cron: "0 0 1 12 *"
-    - cron: "0 0 1 1 *"
+    - cron: "0 0 29 12 *"
+    - cron: "0 0 8 1 *"
   workflow_dispatch:
 
 permissions:
@@ -19,9 +20,14 @@ jobs:
       - name: Swap README logo for current season
         run: |
           MONTH=$(date -u +%m)
-          if [ "$MONTH" = "12" ]; then
+          DAY=$(date -u +%d)
+          MMDD="${MONTH}${DAY}"
+          if [ "$MMDD" -ge "1201" ] && [ "$MMDD" -le "1228" ]; then
             cp docs/logo_holiday.png docs/logo.png
-            MSG="chore: switch README logo to holiday edition (Dec)"
+            MSG="chore: switch README logo to holiday edition (Dec 1-28)"
+          elif [ "$MMDD" -ge "1229" ] || [ "$MMDD" -le "0107" ]; then
+            cp docs/logo_new_year.png docs/logo.png
+            MSG="chore: switch README logo to New Year 2027 edition (Dec 29-Jan 7)"
           else
             cp docs/logo_standard.png docs/logo.png
             MSG="chore: switch README logo to standard edition"
@@ -33,5 +39,5 @@ jobs:
             git commit -m "$MSG"
             git push
           else
-            echo "README logo already up to date for month $MONTH."
+            echo "README logo already up to date for date $MMDD."
           fi
